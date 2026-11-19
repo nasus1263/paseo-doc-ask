@@ -1382,11 +1382,22 @@ export function NoteDetail({
   const memo = showsNote ? note.meta.memo : undefined;
   const content = useRef<View>(null);
   // Selecting text in the footnote opens the same box as in documents and agent answers.
-  const { draft: selection, close: closeSelection, focused, typed } = useSelectionDraft(content);
+  // Closing it with text typed asks first.
+  const {
+    draft: selection,
+    close: closeSelection,
+    discard: discardSelection,
+    closing,
+    settleClose,
+    focused,
+    typed,
+  } = useSelectionDraft(content, undefined, true);
   // Only a footnote can be asked about; a request's status text is not.
   useEffect(() => {
-    if (selection && !showsNote) closeSelection();
-  }, [selection, showsNote, closeSelection]);
+    if (selection && !showsNote) discardSelection();
+  }, [selection, showsNote, discardSelection]);
+  // The box belongs to the footnote it was opened on.
+  useEffect(() => discardSelection(), [message.note, discardSelection]);
   const [followUp, setFollowUp] = useState("");
   const followUpField = useRef<NativeTextInput>(null);
   useEffect(() => {
@@ -1538,6 +1549,8 @@ export function NoteDetail({
               containerWidth={elementSize(content.current).width}
               containerHeight={elementSize(content.current).height}
               onClose={closeSelection}
+              closing={closing}
+              onSettleClose={settleClose}
               onAsk={(mode, text) => onAsk({ text: selection.text, label: note.label }, mode, text)}
             />
           ) : null}

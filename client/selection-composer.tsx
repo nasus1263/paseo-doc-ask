@@ -1,6 +1,6 @@
-import { copyText, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { type MutableRefObject, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, type TextInput as NativeTextInput, Text, View } from "react-native";
 import type { AskMode } from "../shared/explain";
 import { keptLength } from "../shared/markdown";
 import { IconButton } from "./controls";
@@ -59,14 +59,24 @@ export interface TempNoteTarget {
  * the draft it belongs to. A box closed without being sent (Esc, a click elsewhere, a new
  * selection) keeps what was typed as a 임시 각주 of `temp`, painted on its passage; clicking it
  * reopens the box with that text.
+ *
+ * With `confirmClose`, closing a box that holds typed text without sending it waits for
+ * `settleClose`: the box shows `closing` and asks whether to close.
  */
 export function useSelectionDraft(
   container: RefObject<View | null>,
   temp?: TempNoteTarget,
+  confirmClose = false,
 ): {
   draft: SelectionDraft | null;
   /** Closes the box; `submitted` when its text was sent, which consumes a reopened 임시 각주. */
   close: (submitted?: boolean) => void;
+  /** Closes the box without asking. */
+  discard: () => void;
+  /** Whether the box is asking to close. */
+  closing: boolean;
+  /** Answers that question: `confirmed` closes the box, otherwise it stays open. */
+  settleClose: (confirmed: boolean) => void;
   focused: MutableRefObject<boolean>;
   /** What is typed in the open box, kept by the box. */
   typed: MutableRefObject<string>;
@@ -81,6 +91,9 @@ export function useSelectionDraft(
   const tempNotes = useTempNotes(temp?.file ?? null, temp?.scope ?? "");
   const tempRef = useRef(tempNotes);
   tempRef.current = tempNotes;
+  const [closing, setClosing] = useState(false);
+  /** Where the box goes once closing it is confirmed. */
+  const pending = useRef<{ next: SelectionDraft | null } | null>(null);
 
   const replace = useCallback((next: SelectionDraft | null, submitted = false) => {
     const previous = open.current;
@@ -97,20 +110,46 @@ export function useSelectionDraft(
         });
       }
     }
+    pending.current = null;
+    setClosing(false);
     open.current = next;
     typed.current = next?.initial ?? "";
     if (!next) focused.current = false;
     setDraft(next);
   }, []);
 
+  // Leaving typed text unsent asks first when `confirmClose`; nothing else moves the box meanwhile.
+  const request = useCallback(
+    (next: SelectionDraft | null, submitted = false) => {
+      if (pending.current) return;
+      if (confirmClose && !submitted && open.current && typed.current.trim()) {
+        pending.current = { next };
+        setClosing(true);
+        return;
+      }
+      replace(next, submitted);
+    },
+    [confirmClose, replace],
+  );
+  const settleClose = useCallback(
+    (confirmed: boolean) => {
+      const waiting = pending.current;
+      if (!waiting) return;
+      if (confirmed) return replace(waiting.next);
+      pending.current = null;
+      setClosing(false);
+    },
+    [replace],
+  );
+
   useEffect(
     () =>
       watchSelection(container.current, (selection) => {
         if (focused.current) return;
         if (!selection && !open.current) return;
-        replace(selection ? { id: ++count.current, ...selection } : null);
+        request(selection ? { id: ++count.current, ...selection } : null);
       }),
-    [container, replace],
+    [container, request],
   );
   const painter = useRef<TempPainter | null>(null);
   useEffect(() => {
@@ -129,12 +168,13 @@ export function useSelectionDraft(
   // Leaving the view keeps what was typed too.
   useEffect(() => () => replace(null), [replace]);
   useEffect(() => (draft ? holdHighlight(draft.range) : undefined), [draft]);
-  const close = useCallback((submitted?: boolean) => replace(null, submitted === true), [replace]);
+  const close = useCallback((submitted?: boolean) => request(null, submitted === true), [request]);
+  const discard = useCallback(() => replace(null), [replace]);
   const openDraft = useCallback(
     (selection: Omit<SelectionDraft, "id">) => replace({ id: ++count.current, ...selection }),
     [replace],
   );
-  return { draft, close, focused, typed, open: openDraft };
+  return { draft, close, discard, closing, settleClose, focused, typed, open: openDraft };
 }
 
 /** Key events from the text field; on web `nativeEvent` is the DOM keyboard event. */
@@ -161,6 +201,8 @@ export function SelectionComposer({
   onComment,
   onAsk,
   onClose,
+  closing = false,
+  onSettleClose,
 }: {
   draft: SelectionDraft;
   focused: MutableRefObject<boolean>;
@@ -177,8 +219,13 @@ export function SelectionComposer({
   onAsk: (mode: AskMode, text: string | undefined) => void;
   /** Closes the box; `submitted` once its text was sent. */
   onClose: (submitted?: boolean) => void;
+  /** Whether closing waits for the reader to confirm dropping the typed text. */
+  closing?: boolean;
+  /** The reader's answer to `closing`. */
+  onSettleClose?: (confirmed: boolean) => void;
 }) {
   const bar = useRef<View>(null);
+  const input = useRef<NativeTextInput>(null);
   const toast = useToast();
   const [text, setText] = useState(draft.initial ?? "");
   const [saving, setSaving] = useState(false);
@@ -294,6 +341,7 @@ export function SelectionComposer({
       onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
     >
       <TextInput
+        ref={input}
         key={draft.id}
         autoFocus
         multiline
@@ -347,6 +395,53 @@ export function SelectionComposer({
           {saving ? "저장 중…" : `Enter 질문(비면 설명)${onComment ? ` · Ctrl+Enter ${commentLabel}${draft.editLabel ? " 저장" : ""}` : ""} · Shift+Enter 줄바꿈 · Esc 취소`}
         </Text>
       </View>
+      {onSettleClose ? (
+        <ConfirmCloseModal
+          open={closing}
+          theme={theme}
+          onAnswer={(confirmed) => {
+            onSettleClose(confirmed);
+            // Staying open returns to the text.
+            if (!confirmed) input.current?.focus();
+          }}
+        />
+      ) : null}
     </View>
+  );
+}
+
+/** Asks whether to close the box and drop what was typed; dismissing it keeps the box. */
+function ConfirmCloseModal({
+  open,
+  theme,
+  onAnswer,
+}: {
+  open: boolean;
+  theme: Theme;
+  onAnswer: (confirmed: boolean) => void;
+}) {
+  const styles = useMemo(
+    () => ({
+      muted: { color: theme.colors.foregroundMuted },
+      buttons: { flexDirection: "row" as const, justifyContent: "flex-end" as const, alignItems: "center" as const, gap: 16 },
+      danger: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 6, backgroundColor: theme.colors.statusDanger },
+      dangerLabel: { color: "#ffffff" },
+    }),
+    [theme],
+  );
+  return (
+    <Modal title="입력 칸 닫기" open={open} onOpenChange={(next) => !next && onAnswer(false)}>
+      <Modal.Content>
+        <Text style={styles.muted}>입력한 내용이 있습니다. 닫으면 입력한 내용은 사라집니다. 닫을까요?</Text>
+        <View style={styles.buttons}>
+          <Pressable accessibilityRole="button" onPress={() => onAnswer(false)}>
+            <Text style={styles.muted}>취소</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => onAnswer(true)} style={styles.danger}>
+            <Text style={styles.dangerLabel}>닫기</Text>
+          </Pressable>
+        </View>
+      </Modal.Content>
+    </Modal>
   );
 }
