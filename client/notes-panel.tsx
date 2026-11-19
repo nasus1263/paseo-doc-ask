@@ -30,12 +30,6 @@ ${notes.path}` : null;
 list`);
   const detail = useRememberedScroll(scrollKey && `${scrollKey}
 detail`);
-  // A request's answer keeps its end in view while it is written and after it is saved, until
-  // the panel moves to another tab; coming back restores the remembered position instead.
-  const following = useRef(false);
-  useLayoutEffect(() => {
-    following.current = false;
-  }, [scrollKey]);
   const root = useWorkspace(workspaceId, (workspace) => workspace.directory);
   // A relative image path is read against the document's folder, then the workspace's.
   const documentPath = notes?.path.startsWith("agent:") ? null : (notes?.path ?? null);
@@ -227,12 +221,8 @@ detail`);
           contentContainerStyle={styles.detail}
           onScroll={detail.onScroll}
           scrollEventThrottle={100}
-          // A footnote opened from the list stays where it was scrolled.
-          onContentSizeChange={() => {
-            if (detail.onContentSizeChange()) return;
-            following.current = message.kind === "pending" || (following.current && message.kind !== "note");
-            if (following.current) detail.ref.current?.scrollToEnd({ animated: false });
-          }}
+          // The view stays where it was scrolled while an answer is written and once it is saved.
+          onContentSizeChange={() => void detail.onContentSizeChange()}
         >
           <NoteDetail
             message={message}
