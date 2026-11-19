@@ -1,6 +1,6 @@
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { type NoteKind, splitTitle } from "../shared/markdown";
 import { Tooltip } from "./controls";
 import type { Theme } from "./doc-ask-panel";
@@ -70,22 +70,34 @@ export function NoteTitle({
 
 /**
  * A footnote unit with its bold `kind: subject` title line drawn as a `NoteTitle`, and its body
- * drawn by `children`. A unit without such a title is drawn by `children` whole.
+ * drawn by `children`. A unit without such a title is drawn by `children` whole. With
+ * `onPressTitle`, the title is a link labeled `titleHint`.
  */
 export function TitledUnit({
   unit,
   theme,
   children,
+  onPressTitle,
+  titleHint,
 }: {
   unit: string;
   theme: Theme;
   children: (body: string) => ReactNode;
+  onPressTitle?: () => void;
+  titleHint?: string;
 }) {
   const titled = splitTitle(unit);
   if (!titled) return <>{children(unit)}</>;
+  const title = <NoteTitle kind={titled.kind} subject={titled.subject} theme={theme} />;
   return (
     <View style={{ gap: 6 }}>
-      <NoteTitle kind={titled.kind} subject={titled.subject} theme={theme} />
+      {onPressTitle ? (
+        <Pressable accessibilityRole="link" accessibilityLabel={titleHint} onPress={onPressTitle}>
+          {title}
+        </Pressable>
+      ) : (
+        title
+      )}
       {titled.body.trim() ? children(titled.body) : null}
     </View>
   );

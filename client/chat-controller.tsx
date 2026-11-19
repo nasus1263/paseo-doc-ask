@@ -364,7 +364,7 @@ class ChatController {
       });
       const failure = await this.update(
         (latest) =>
-          appendToFootnote(latest, labelOfNote, label, subject, answer, whole || subject === selected ? undefined : selected),
+          appendToFootnote(latest, labelOfNote, label, subject, answer, whole ? undefined : selected),
         "저장 실패: 이 각주를 찾지 못했습니다.",
       );
       return { answer, failure, note: labelOfNote, replaced: 0 };

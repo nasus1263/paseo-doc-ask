@@ -409,8 +409,8 @@ export function definesFootnote(text: string, label: string): boolean {
 
 /**
  * Appends a follow-up to the definition of footnote `label` in `text`: a bold `label: subject`
- * heading, `quote` (the passage of the footnote it was asked about, when the heading does not
- * already name it) as a blockquote, and the answer, indented to stay inside the footnote. Null
+ * heading, `quote` (the passage of the footnote it was asked about, unless the heading already
+ * names it whole) as a blockquote, and the answer, indented to stay inside the footnote. Null
  * when `text` does not define the footnote.
  */
 export function appendToFootnote(
@@ -427,7 +427,8 @@ export function appendToFootnote(
   const flat = subject.replace(/\s+/g, " ").trim();
   const title = flat.length > TITLE_MAX ? `${flat.slice(0, TITLE_MAX)}…` : flat;
   const indent = (line: string) => (line.trim() === "" ? "" : `    ${line}`);
-  const quoted = quote?.trim()
+  const named = quote !== undefined && quote.replace(/\s+/g, " ").trim() === flat && title === flat;
+  const quoted = quote?.trim() && !named
     ? [
         ...quote
           .trim()
@@ -479,6 +480,98 @@ export function splitFollowUps(content: string): string[] {
     parts[parts.length - 1].push(line);
   });
   return parts.map((part) => part.join("\n").trim()).filter((part) => part !== "");
+}
+
+/** The leading `> ` lines of a follow-up's body: the passage it was asked about. */
+const QUOTE_BLOCK = /^(?:>.*(?:\n|$))+/;
+
+/**
+ * Splits the quoted passage off the start of a follow-up's `body`, as `appendToFootnote` writes
+ * it. Null when the body does not start with a quote.
+ */
+export function splitQuote(body: string): { quote: string; rest: string } | null {
+  const match = QUOTE_BLOCK.exec(body);
+  if (!match) return null;
+  const quote = match[0]
+    .split("\n")
+    .map((line) => line.replace(/^>\s?/, ""))
+    .join("\n")
+    .trim();
+  return { quote, rest: body.slice(match[0].length).replace(/^\s*\n/, "") };
+}
+
+/**
+ * The passage of an earlier unit a follow-up was asked about: its quote, or else its heading,
+ * which names the passage for 설명 and 시각화 (a cut heading names its start). Null for a follow-up
+ * on the whole footnote.
+ */
+function followUpPassage(unit: string): { text: string; quoted: boolean } | null {
+  const titled = splitTitle(unit);
+  if (!titled) return null;
+  const quoted = splitQuote(titled.body);
+  if (quoted?.quote) return { text: quoted.quote, quoted: true };
+  if (titled.kind === "설명" || titled.kind === "시각화") return { text: titled.subject.replace(/…$/, ""), quoted: false };
+  return null;
+}
+
+/** A follow-up linked to the passage it was asked about, in an earlier unit of its footnote. */
+export interface FollowUpLink {
+  /** Whether the follow-up names the passage in a quote (else in its heading). */
+  quoted: boolean;
+  /** The follow-up whose mark paints the passage: itself, or one on an overlapping passage. */
+  shown: number;
+}
+
+/**
+ * Links each follow-up of a footnote (`units` from `splitFollowUps`) to its passage, found in the
+ * body of the first earlier unit that holds it. Returns the units with each passage wrapped in
+ * `MARK_OPEN`/`MARK_CLOSE`, the marks in display order numbered by follow-up index, and the
+ * links by follow-up index. A passage overlapping one already wrapped is shown by that one.
+ */
+export function markFollowUps(units: readonly string[]): {
+  units: string[];
+  marks: Mark[];
+  links: Map<number, FollowUpLink>;
+} {
+  const found: { unit: number; source: number; range: TextRange; quoted: boolean }[] = [];
+  units.forEach((unit, i) => {
+    const passage = i > 0 ? followUpPassage(unit) : null;
+    if (!passage) return;
+    for (let source = 0; source < i; source++) {
+      const body = splitTitle(units[source])?.body ?? units[source];
+      const at = locateRendered(body, passage.text);
+      if (!at) continue;
+      const start = units[source].length - body.length;
+      found.push({ unit: i, source, range: { from: at.from + start, to: at.to + start }, quoted: passage.quoted });
+      return;
+    }
+  });
+  found.sort((a, b) => a.source - b.source || a.range.from - b.range.from || a.unit - b.unit);
+
+  const links = new Map<number, FollowUpLink>();
+  const kept: typeof found = [];
+  for (const link of found) {
+    const over = kept.find(
+      (k) => k.source === link.source && k.range.from < link.range.to && k.range.to > link.range.from,
+    );
+    if (!over) kept.push(link);
+    links.set(link.unit, { quoted: link.quoted, shown: (over ?? link).unit });
+  }
+  const marked = [...units];
+  for (const link of [...kept].reverse()) {
+    const text = marked[link.source];
+    marked[link.source] =
+      text.slice(0, link.range.from) +
+      MARK_OPEN +
+      text.slice(link.range.from, link.range.to) +
+      MARK_CLOSE +
+      text.slice(link.range.to);
+  }
+  const marks = kept.map((link) => ({
+    text: units[link.source].slice(link.range.from, link.range.to),
+    number: link.unit,
+  }));
+  return { units: marked, marks, links };
 }
 
 export interface Footnote {

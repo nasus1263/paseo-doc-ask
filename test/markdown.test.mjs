@@ -296,3 +296,35 @@ test("toggledBookmark stamps the time on and drops it off", () => {
   const comments = setNoteMeta("[^1]: **설명: x**\n\n    body\n", "1", on);
   assert.equal(listBookmarks(comments)[0].bookmarkedAt, "2026-11-15T07:00:00.000Z");
 });
+
+test("a follow-up quotes its passage unless the heading names it whole", async () => {
+  const comments = "[^1]: **설명: x**\n\n    first\n";
+  assert.equal(
+    appendToFootnote(comments, "1", "설명", "first", "답", "first"),
+    "[^1]: **설명: x**\n\n    first\n\n    **설명: first**\n\n    답\n",
+  );
+  const long = "가".repeat(70);
+  assert.match(appendToFootnote(comments, "1", "설명", long, "답", long), new RegExp(`    > ${long}\n`));
+});
+
+test("markFollowUps links each follow-up to its passage in an earlier unit", async () => {
+  const { markFollowUps, MARK_OPEN: O, MARK_CLOSE: C } = await import("../shared/markdown.ts");
+  const units = [
+    "**설명: x**\n\n본문의 **멱등성** 이야기",
+    "**질문: 왜?**\n\n> 멱등성\n\n답",
+    "**설명: 이야기**\n\n답 2",
+    "**질문: 전체**\n\n답 3",
+    "**설명: 멱등**\n\n답 4",
+  ];
+  const { units: marked, marks, links } = markFollowUps(units);
+  assert.equal(marked[0], `**설명: x**\n\n본문의 **${O}멱등성${C}** ${O}이야기${C}`);
+  assert.deepEqual(marks, [
+    { text: "멱등성", number: 1 },
+    { text: "이야기", number: 2 },
+  ]);
+  assert.deepEqual(links.get(1), { quoted: true, shown: 1 });
+  assert.deepEqual(links.get(2), { quoted: false, shown: 2 });
+  assert.equal(links.has(3), false);
+  // An overlapping passage is shown by the mark already there.
+  assert.deepEqual(links.get(4), { quoted: false, shown: 1 });
+});

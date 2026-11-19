@@ -35,7 +35,9 @@ import {
   removeFootnote,
   setNoteMeta,
   toggledBookmark,
+  markFollowUps,
   splitFollowUps,
+  splitQuote,
   splitTitle,
   type TextRange,
 } from "../shared/markdown";
@@ -46,6 +48,7 @@ import {
   type FootnoteHover,
   mountViewer,
   onEnterKey,
+  type PreviewDecorations,
   type PreviewSearch,
   searchPreview,
   watchFindShortcut,
@@ -268,8 +271,8 @@ function DocAskViewer(props: PluginFilePanelProps) {
         if (anchor.view === "note") {
           // A follow-up joins the footnote it was asked from, in whichever file defines it.
           const inComments = hasCommentFile && definesFootnote(latestComments, anchor.label);
-          // A question asked about a passage of the footnote names that passage under its heading.
-          const quote = anchor.whole || subject === anchor.text ? undefined : anchor.text;
+          // A follow-up asked about a passage of the footnote names that passage under its heading.
+          const quote = anchor.whole ? undefined : anchor.text;
           const next = appendToFootnote(inComments ? latestComments : latest, anchor.label, label, subject, answer, quote);
           if (next === null) return failed("저장 실패: 이 각주를 찾지 못했습니다.");
           try {
@@ -1405,6 +1408,59 @@ export function NoteDetail({
   }, [focusRequest]);
   useEffect(() => setFollowUp(""), [message.note]);
 
+  // A follow-up on a passage links both ways: the passage is painted, shows the follow-up on
+  // hover and scrolls to it on click; the follow-up's quote (or heading) scrolls to the passage.
+  const units = useMemo(() => (showsNote && answer ? splitFollowUps(answer) : []), [showsNote, answer]);
+  const linked = useMemo(() => markFollowUps(units), [units]);
+  const decorations = useRef<PreviewDecorations | null>(null);
+  const unitViews = useRef(new Map<number, View>());
+  const [flashedUnit, setFlashedUnit] = useState<number | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [hover, setHover] = useState<FootnoteHover | null>(null);
+  const overTip = useRef(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The tooltip stays open briefly after the pointer leaves the passage so the pointer can reach it.
+  const onHover = useCallback((next: FootnoteHover | null) => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    if (next) setHover(next);
+    else {
+      hideTimer.current = setTimeout(() => {
+        if (!overTip.current) setHover(null);
+      }, 200);
+    }
+  }, []);
+  const showUnit = useCallback((index: number) => {
+    setHover(null);
+    const element = unitViews.current.get(index) as unknown as
+      | { scrollIntoView?: (options: object) => void }
+      | undefined;
+    element?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    setFlashedUnit(index);
+    flashTimer.current = setTimeout(() => setFlashedUnit(null), 1400);
+  }, []);
+  useEffect(() => {
+    decorations.current = decoratePreview(content.current, content.current, onHover, (number) => showUnit(number), false);
+    return () => {
+      decorations.current?.dispose();
+      decorations.current = null;
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+    };
+  }, [onHover, showUnit]);
+  useEffect(() => {
+    decorations.current?.setMarks(linked.marks);
+  }, [linked.marks]);
+  const showPassage = (index: number) => {
+    const link = linked.links.get(index);
+    if (link) void decorations.current?.reveal(link.shown);
+  };
+  // The tooltip shows every follow-up on the hovered passage.
+  const hoveredUnits =
+    hover && showsNote
+      ? units.filter((_, i) => i === hover.number || linked.links.get(i)?.shown === hover.number)
+      : [];
+
   /** Asks the typed question about the whole footnote, named by its title line. */
   const askFollowUp = () => {
     const question = followUp.trim();
@@ -1447,6 +1503,9 @@ export function NoteDetail({
         paddingHorizontal: 12,
         paddingVertical: 8,
       },
+      flashedUnit: { backgroundColor: theme.colors.surface2 },
+      quote: { borderLeftWidth: 3, borderLeftColor: theme.colors.accent, paddingLeft: 10, paddingVertical: 2 },
+      quoteText: { color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 19 },
       followUp: {
         color: theme.colors.foreground,
         fontSize: 13,
@@ -1525,13 +1584,46 @@ export function NoteDetail({
           <>
           {/* A footnote shows its original note and each follow-up as a unit of its own. */}
           {showsNote ? (
-            splitFollowUps(answer).map((unit, i) => (
-              <View key={i} style={styles.unit}>
-                <TitledUnit unit={unit} theme={theme}>
-                  {(body) => <RichMarkdown text={body} theme={theme} bases={imageBases} />}
-                </TitledUnit>
-              </View>
-            ))
+            linked.units.map((unit, i) => {
+              const link = linked.links.get(i);
+              return (
+                <View
+                  key={i}
+                  ref={(view) => {
+                    if (view) unitViews.current.set(i, view);
+                    else unitViews.current.delete(i);
+                  }}
+                  style={[styles.unit, flashedUnit === i && styles.flashedUnit]}
+                >
+                  <TitledUnit
+                    unit={unit}
+                    theme={theme}
+                    onPressTitle={link && !link.quoted ? () => showPassage(i) : undefined}
+                    titleHint="질문한 구절로 이동"
+                  >
+                    {(body) => {
+                      const quoted = link?.quoted ? splitQuote(body) : null;
+                      if (!quoted) return <RichMarkdown text={body} theme={theme} bases={imageBases} />;
+                      return (
+                        <>
+                          <Pressable
+                            accessibilityRole="link"
+                            accessibilityLabel="질문한 구절로 이동"
+                            onPress={() => showPassage(i)}
+                            style={styles.quote}
+                          >
+                            <Text style={styles.quoteText}>{quoted.quote}</Text>
+                          </Pressable>
+                          {quoted.rest.trim() ? (
+                            <RichMarkdown text={quoted.rest} theme={theme} bases={imageBases} />
+                          ) : null}
+                        </>
+                      );
+                    }}
+                  </TitledUnit>
+                </View>
+              );
+            })
           ) : (
             <RichMarkdown text={answer} theme={theme} bases={imageBases} />
           )}
@@ -1552,6 +1644,18 @@ export function NoteDetail({
               closing={closing}
               onSettleClose={settleClose}
               onAsk={(mode, text) => onAsk({ text: selection.text, label: note.label }, mode, text)}
+            />
+          ) : null}
+          {hover && showsNote && hoveredUnits.length > 0 ? (
+            <FootnoteTooltip
+              hover={hover}
+              note={{ ...note, content: hoveredUnits.join("\n\n"), meta: {} }}
+              theme={theme}
+              onOpen={() => showUnit(hover.number)}
+              onHoverChange={(over) => {
+                overTip.current = over;
+                if (!over) onHover(null);
+              }}
             />
           ) : null}
           </>

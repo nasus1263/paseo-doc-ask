@@ -202,13 +202,15 @@ function sharedHighlight(name: SharedHighlightName): SharedHighlight | null {
  * Decorates rendered Markdown inside `container` without touching its DOM: paints highlights
  * through the CSS Custom Highlight API, and reports the footnote under the pointer, whether the
  * pointer is on a superscript reference or on a highlight linked to a footnote. Hover positions
- * are relative to `overlay`, the element the tooltip is drawn in.
+ * are relative to `overlay`, the element the tooltip is drawn in. Without `superscripts`, only
+ * highlights count: superscript digits in the text are not footnote references.
  */
 export function decoratePreview(
   container: unknown,
   overlay: unknown,
   onHover: (hover: FootnoteHover | null) => void,
   onOpen: (number: number, point: { x: number; y: number }) => void,
+  superscripts = true,
 ): PreviewDecorations {
   const none: PreviewDecorations = { setMarks() {}, reveal: async () => false, selectionOf: () => null, dispose() {} };
   if (Platform.OS !== "web" || !container || !overlay) return none;
@@ -253,6 +255,7 @@ export function decoratePreview(
   const rangeOf = (number: number): DomRange | null => {
     const mark = painted.find((m) => m.number === number);
     if (mark) return mark.range;
+    if (!superscripts) return null;
     const target = superscript(number);
     const walker = document.createTreeWalker(root, SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -339,7 +342,7 @@ export function decoratePreview(
   };
   /** The footnote under the point: a superscript first, else a linked highlight. */
   const footnoteAt = (x: number, y: number): { number: number; rect: DomRect } | null => {
-    const exact = superscriptAt(x, y);
+    const exact = superscripts ? superscriptAt(x, y) : null;
     if (exact) return exact;
     for (const mark of painted) {
       if (mark.number === null) continue;
