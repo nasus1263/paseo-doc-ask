@@ -895,6 +895,8 @@ export function FootnoteTooltip({
       shadowOpacity: 0.2,
       shadowRadius: 12,
       shadowOffset: { width: 0, height: 4 },
+      // On the web a pressable may be a <button>, which centers its text.
+      textAlign: "left" as const,
     }),
     [theme],
   );

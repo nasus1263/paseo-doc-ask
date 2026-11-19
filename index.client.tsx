@@ -13,6 +13,7 @@ import { BookmarksPanel } from "./client/bookmarks-panel";
 import { DocAskPanel } from "./client/doc-ask-panel";
 import { BOOKMARKS_PANEL_ID, NOTES_PANEL_ID, setPluginClient } from "./client/host";
 import { NotesPanel } from "./client/notes-panel";
+import { QuestionCardNotes } from "./client/question-card";
 import { installPermissionPrompts, withPermissionDialog } from "./client/permission-dialog";
 import { SESSIONS_SCREEN_ID, SessionsScreen, SessionsSidebarItem } from "./client/sessions-screen";
 import { installCommentSendHook } from "./client/web";
@@ -96,6 +97,8 @@ export default function contribute(client: PluginClientContext) {
     }),
     initChatAnnotations(client),
     installCommentPills(client),
+    // Selections in the agent's pending question card, followed from its composer.
+    client.addComposerItem({ id: "question-card-notes", Component: QuestionCardNotes }),
     // Instructions (the reader's comments) exist only on answers this plugin draws, so they go
     // out only while it draws them.
     installSendHook(),

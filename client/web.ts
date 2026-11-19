@@ -1736,3 +1736,87 @@ export function showTooltip(
 export function hideTooltip(): void {
   if (tip) tip.style.display = "none";
 }
+
+// ---------------------------------------------------------------------------
+// The agent's pending question card
+//
+// WARNING: fragile by design, like the composer hook above. The card that asks the reader to pick
+// answers (a permission request of kind "question") is Paseo's own markup with no plugin API;
+// these selectors were checked against Paseo 0.17.0-beta.1. A release that renames them only
+// stops the card's selections from being noticed.
+
+const QUESTION_CARD = '[data-testid="question-form-card"]';
+/** Parts of the card that are controls, not the question: left out of its text. */
+const QUESTION_CONTROLS =
+  '[data-testid="question-form-question-nav"], [data-testid="question-form-dismiss"], [data-testid="question-form-primary-action"], textarea, input';
+
+interface CardElement extends DomElement {
+  closest(selector: string): CardElement | null;
+  querySelector(selector: string): CardElement | null;
+  isConnected: boolean;
+}
+
+/**
+ * Follows the question card in the pane holding `anchor` (any element of the agent's tab), and
+ * calls `onCard` with it whenever it appears, changes or goes; also when its text changes. Returns
+ * the cleanup; a no-op off the web.
+ */
+export function watchQuestionCard(anchor: unknown, onCard: (card: unknown | null) => void): () => void {
+  if (Platform.OS !== "web" || !anchor) return () => {};
+  const pane = (anchor as CardElement).closest(PANE);
+  if (!pane) return () => {};
+  let frame = 0;
+  const check = () => {
+    frame = 0;
+    onCard(pane.querySelector(QUESTION_CARD));
+  };
+  const observer = new MutationObserver(() => {
+    if (!frame) frame = requestAnimationFrame(check);
+  });
+  observer.observe(pane, { childList: true, subtree: true, characterData: true });
+  check();
+  return () => {
+    observer.disconnect();
+    if (frame) cancelAnimationFrame(frame);
+  };
+}
+
+/** The question card's text without its controls: one line per text node. */
+export function questionCardText(card: unknown): string {
+  if (Platform.OS !== "web" || !card) return "";
+  const lines: string[] = [];
+  const walker = document.createTreeWalker(card, SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement as unknown as CardElement | null;
+    if (parent?.closest(QUESTION_CONTROLS)) continue;
+    const text = (node.textContent ?? "").trim();
+    if (text) lines.push(text);
+  }
+  return lines.join("\n");
+}
+
+/** The agent whose tab holds `element`, or null. */
+export function agentIdOf(element: unknown): string | null {
+  if (Platform.OS !== "web" || !element) return null;
+  return agentIdAround(element as ComposerNode);
+}
+
+/** `element`'s box in the window, and the window's height. */
+export function windowBox(element: unknown): { top: number; left: number; width: number; height: number; windowHeight: number } {
+  if (Platform.OS !== "web" || !element) return { top: 0, left: 0, width: 0, height: 0, windowHeight: 0 };
+  const box = (element as DomElement).getBoundingClientRect();
+  const view = (document as unknown as { documentElement: { clientHeight: number } }).documentElement;
+  return { top: box.top, left: box.left, width: box.right - box.left, height: box.bottom - box.top, windowHeight: view.clientHeight };
+}
+
+/** Calls `onMove` when anything scrolls or the window resizes, until the returned cleanup. */
+export function onWindowMove(onMove: () => void): () => void {
+  if (Platform.OS !== "web") return () => {};
+  const listener: DomListener = () => onMove();
+  window.addEventListener("scroll", listener, true);
+  window.addEventListener("resize", listener);
+  return () => {
+    window.removeEventListener("scroll", listener, true);
+    window.removeEventListener("resize", listener);
+  };
+}
