@@ -821,8 +821,14 @@ export function prepareFootnotes(
               );
               const linked = markLabel !== undefined && definitions.has(markLabel);
               const n = linked ? numberOf(markLabel) : null;
-              marks.push({ text: restore(marked.replace(INNER_REFERENCE, "")), number: n });
-              const shown = MARK_OPEN + inner + MARK_CLOSE;
+              // A reader's instruction is painted like in an agent answer: pink, not yellow.
+              const instruction = linked && definitions.get(markLabel)?.meta.comment === true;
+              marks.push({
+                text: restore(marked.replace(INNER_REFERENCE, "")),
+                number: n,
+                ...(instruction ? { comment: true } : {}),
+              });
+              const shown = instruction ? COMMENT_OPEN + inner + COMMENT_CLOSE : MARK_OPEN + inner + MARK_CLOSE;
               // A linked highlight shows no number: hovering or clicking it opens the footnote.
               if (markRef === undefined || n !== null) return shown;
               return shown + markRef;
