@@ -81,9 +81,12 @@ export function directivesAttachment(pending: { block: string; items: readonly u
     // Paseo opens only http(s) links, so pressing the chip does nothing.
     url: "paseo-doc-ask:directives",
     text,
-    resourceType: "doc-ask-directives",
+    resourceType: directivesAttachmentType,
   };
 }
+
+/** The resource type that marks the instructions attachment among a composer's attachments. */
+export const directivesAttachmentType = "doc-ask-directives";
 
 /**
  * Whether the instructions chip left the composer with a message. Sending empties the text and
@@ -311,6 +314,23 @@ export interface AnswerInfo {
 export function answerAge(turnsAgo: number | undefined): string {
   if (turnsAgo === undefined) return "이전 답변(시점 확인 안 됨)";
   return turnsAgo <= 1 ? "직전 답변" : `${turnsAgo}턴 전 답변`;
+}
+
+/**
+ * Unsent instructions for a tooltip: one numbered line each, with their answer's age and
+ * passage, the instruction and the passage each cut at `max` characters.
+ */
+export function describeDirectives(
+  items: readonly { quote: string; comment: string; turnsAgo?: number }[],
+  max: number,
+): string {
+  const shorten = (text: string) => {
+    const flat = text.replace(/\s+/g, " ").trim();
+    return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+  };
+  return items
+    .map((item, i) => `${i + 1}. [${answerAge(item.turnsAgo)}] ${shorten(item.comment)} (“${shorten(item.quote)}”)`)
+    .join("\n");
 }
 
 /**

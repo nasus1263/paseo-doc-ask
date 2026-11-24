@@ -11,6 +11,7 @@ import {
   chipLeftWithMessage,
   commentOnFootnote,
   copyComments,
+  describeDirectives,
   directivesAttachment,
   messageKey,
   markSent,
@@ -163,6 +164,14 @@ test("directivesAttachment carries the header and the block, with an id that fol
   // Same directives, same chip; any change to what goes out gives a new one.
   assert.equal(directivesAttachment({ ...pending }).id, item.id);
   assert.notEqual(directivesAttachment({ ...pending, block: `${pending.block}!` }).id, item.id);
+});
+
+test("describeDirectives lists each instruction with its answer's age and passage, cut short", () => {
+  const items = [
+    { quote: "멱등성", comment: "예시로\n설명", turnsAgo: 1 },
+    { quote: "아주 긴 구절입니다", comment: "표로", turnsAgo: 3 },
+  ];
+  assert.equal(describeDirectives(items, 6), "1. [직전 답변] 예시로 설명 (“멱등성”)\n2. [3턴 전 답변] 표로 (“아주 긴 구…”)");
 });
 
 test("chipLeftWithMessage tells a send from a removal by the composer text", () => {

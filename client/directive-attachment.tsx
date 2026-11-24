@@ -1,9 +1,16 @@
 import { type PluginComposer, type PluginComposerItemProps, useComposers } from "@getpaseo/plugin/client";
 import { useEffect, useReducer, useRef, useSyncExternalStore } from "react";
-import { chipLeftWithMessage, directivesAttachment, directivesSource } from "../shared/chat";
+import {
+  chipLeftWithMessage,
+  describeDirectives,
+  directivesAttachment,
+  directivesAttachmentType,
+  directivesSource,
+} from "../shared/chat";
 import { chatAgentIds, existingChatController, onChatChange } from "./chat-controller";
 import { chatAnnotationsEnabled, includeCommentsEnabled, onChatSettingsChange } from "./chat-toggle";
 import { lastUserMessage } from "./host";
+import { type PillItem, watchAttachmentTooltips } from "./web";
 
 /**
  * The reader's unsent instructions ride with their next message as one attachment chip in the
@@ -20,6 +27,8 @@ import { lastUserMessage } from "./host";
 interface Attached {
   id: string;
   labels: readonly string[];
+  /** The instructions it carries, one per line, for the chip's tooltip. */
+  description: string;
   /** The latest user message when the chip went on, to compare against once it leaves. */
   baseline: Promise<string | null>;
   /** Whether a composer has shown the chip yet; until then its absence is only a stale read. */
@@ -36,6 +45,16 @@ interface AgentState {
   prompt: string;
   /** The watcher that reconciles this agent's composer; one at a time. */
   owner: symbol | null;
+}
+
+/** How long one instruction or passage may run in the chip's tooltip. */
+const TOOLTIP_TEXT_MAX = 120;
+
+/** The tooltip of one of this plugin's chips: the instructions it carries. */
+function describeChip(item: PillItem): string | null {
+  if (item.resourceType !== directivesAttachmentType) return null;
+  for (const state of states.values()) if (state.attached?.id === item.id) return state.attached.description;
+  return null;
 }
 
 /** How long after a chip left the timeline is read for the message it went with. */
@@ -120,6 +139,7 @@ function reconcile(agentId: string, composer: PluginComposer): void {
     state.attached = {
       id: keep.id,
       labels: pending.labels,
+      description: describeDirectives(pending.items, TOOLTIP_TEXT_MAX),
       baseline: lastUserMessage(agentId),
       seen: ours.some((attachment) => attachment.item.id === keep.id),
     };
@@ -167,8 +187,9 @@ function Watcher({ agentId }: { agentId: string }) {
  * A composer item that watches every conversation with drawn answers. Several composers may
  * show it at once; each agent is reconciled by the first watcher that claimed it.
  */
-export function DirectiveAttachments(_props: PluginComposerItemProps) {
+export function DirectiveAttachments({ theme }: PluginComposerItemProps) {
   const agentIds = useSyncExternalStore(onChatChange, chatAgentIds);
+  useEffect(() => watchAttachmentTooltips(describeChip, theme), [theme]);
   return (
     <>
       {agentIds.map((agentId) => (

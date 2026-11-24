@@ -1392,6 +1392,8 @@ export function showTooltip(
   label: string,
   theme: PluginFilePanelProps["theme"],
   align: "left" | "right",
+  /** Keeps the label's line breaks, in a wider bubble. */
+  multiline = false,
 ): void {
   if (Platform.OS !== "web" || !anchor) return;
   const doc = document as unknown as {
@@ -1408,7 +1410,7 @@ export function showTooltip(
     position: "fixed",
     zIndex: "2147483647",
     pointerEvents: "none",
-    maxWidth: "260px",
+    maxWidth: multiline ? "420px" : "260px",
     padding: "4px 8px",
     borderRadius: "6px",
     border: `1px solid ${c.border}`,
@@ -1416,7 +1418,7 @@ export function showTooltip(
     color: c.foreground,
     font: '12px/16px system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif',
     boxShadow: "0 2px 8px rgba(0,0,0,0.18)",
-    whiteSpace: "normal",
+    whiteSpace: multiline ? "pre-wrap" : "normal",
     left: "0px",
     top: "0px",
     visibility: "hidden",
@@ -1438,6 +1440,98 @@ export function showTooltip(
 
 export function hideTooltip(): void {
   if (tip) tip.style.display = "none";
+}
+
+// ---------------------------------------------------------------------------
+// Tooltips on composer attachment chips
+//
+// WARNING: fragile by design. Paseo's attachment chip takes no tooltip from plugins, so this
+// finds the chip by its test id and reads the attachment from the React props above it, both
+// checked against Paseo 0.17.4. A release that renames them only loses the tooltip.
+
+const ATTACHMENT_PILL = '[data-testid="composer-plugin-resource-attachment-pill"]';
+const ATTACHMENT_DEPTH = 30;
+
+/** An attachment of this plugin's, as the chip's props hold it. */
+export interface PillItem {
+  id: string;
+  text: string;
+  resourceType: string;
+}
+
+function pillItem(element: unknown): PillItem | null {
+  const key = Object.keys(element as object).find((name) => name.startsWith(REACT_FIBER_PREFIX));
+  let fiber: unknown = key ? Reflect.get(element as object, key) : null;
+  for (let depth = 0; depth < ATTACHMENT_DEPTH && fiber && typeof fiber === "object"; depth += 1) {
+    const props: unknown = Reflect.get(fiber, "memoizedProps");
+    const attachment: unknown = props && typeof props === "object" ? Reflect.get(props, "attachment") : null;
+    const item: unknown = attachment && typeof attachment === "object" ? Reflect.get(attachment, "item") : null;
+    if (item && typeof item === "object") {
+      const { id, text, resourceType } = item as Record<string, unknown>;
+      return typeof id === "string" && typeof text === "string" && typeof resourceType === "string"
+        ? { id, text, resourceType }
+        : null;
+    }
+    fiber = Reflect.get(fiber, "return");
+  }
+  return null;
+}
+
+let pillWatchers = 0;
+let pillTheme: PluginFilePanelProps["theme"] | null = null;
+let describePill: (item: PillItem) => string | null = () => null;
+let stopPillWatch: (() => void) | null = null;
+
+/**
+ * Shows what `describe` says of a chip in the composer while the pointer is on it. Every caller
+ * shares one listener, and the latest `theme` colors the tooltip. Returns the release; a no-op
+ * off the web.
+ */
+export function watchAttachmentTooltips(
+  describe: (item: PillItem) => string | null,
+  theme: PluginFilePanelProps["theme"],
+): () => void {
+  if (Platform.OS !== "web") return () => {};
+  describePill = describe;
+  pillTheme = theme;
+  pillWatchers += 1;
+  if (!stopPillWatch) {
+    let shown: unknown = null;
+    const onOver: DomListener = (event) => {
+      const target = event.target as { closest?: (selector: string) => unknown } | null;
+      const pill = target?.closest?.(ATTACHMENT_PILL) ?? null;
+      if (pill === shown) return;
+      shown = null;
+      hideTooltip();
+      const item = pill ? pillItem(pill) : null;
+      const label = item ? describePill(item) : null;
+      if (!label || !pillTheme) return;
+      shown = pill;
+      showTooltip(pill, label, pillTheme, "left", true);
+    };
+    const onDown: DomListener = () => {
+      if (!shown) return;
+      shown = null;
+      hideTooltip();
+    };
+    document.addEventListener("pointerover", onOver, true);
+    document.addEventListener("pointerdown", onDown, true);
+    stopPillWatch = () => {
+      document.removeEventListener("pointerover", onOver, true);
+      document.removeEventListener("pointerdown", onDown, true);
+      if (shown) hideTooltip();
+    };
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    pillWatchers -= 1;
+    if (pillWatchers === 0) {
+      stopPillWatch?.();
+      stopPillWatch = null;
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
