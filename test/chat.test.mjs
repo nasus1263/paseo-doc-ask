@@ -192,6 +192,21 @@ test("an instruction on a footnote's passage goes out with its answer, quoting b
   assert.equal(commentOnFootnote(result.comments, "99", "예시", "x"), null);
 });
 
+test("chatMarks marks instructions already sent so they are drawn apart", () => {
+  const text = "멱등성과 캐시";
+  let comments = annotateChat("", text, "m", { from: 0, to: 3 }, "주석", "멱등성", "예시로", { comment: true }).comments;
+  comments = annotateChat(comments, text, "m", { from: 5, to: 7 }, "주석", "캐시", "표로", { comment: true }).comments;
+  comments = markSent(comments, ["2"]);
+  const marks = chatMarks(text, "m", chatNotes(comments)).marks;
+  assert.deepEqual(
+    marks.map(({ text, sent }) => ({ text, sent: sent === true })),
+    [
+      { text: "멱등성", sent: false },
+      { text: "캐시", sent: true },
+    ],
+  );
+});
+
 test("unsentComments sends comments on answers of unknown age first", () => {
   let comments = annotateChat("", "옛 답", "old", { from: 0, to: 1 }, "주석", "옛", "옛 지시", { comment: true }).comments;
   comments = annotateChat(comments, "새 답", "new", { from: 0, to: 1 }, "주석", "새", "새 지시", { comment: true }).comments;

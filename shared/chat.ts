@@ -214,7 +214,9 @@ export function chatMarks(text: string, key: string, notes: Footnote[]): { body:
     body,
     marks: [
       ...explained.filter(({ note }) => highlighted.has(note)).map(markOf),
-      ...instructed.filter(({ note }) => shownInstructions.has(note)).map((entry) => ({ ...markOf(entry), comment: true })),
+      ...instructed
+        .filter(({ note }) => shownInstructions.has(note))
+        .map((entry) => ({ ...markOf(entry), comment: true, ...(entry.note.meta.sent ? { sent: true } : {}) })),
     ],
   };
 }

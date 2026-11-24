@@ -162,10 +162,14 @@ interface SharedHighlight {
   priority: number;
 }
 
+/** The underline of an instruction already sent: still there, no longer waiting. */
+const SENT_COMMENT_LINE = "rgb(232, 72, 150)";
+
 const SHARED_HIGHLIGHTS = {
-  "doc-ask-mark": MARK_COLOR,
-  "doc-ask-comment": COMMENT_COLOR,
-  "doc-ask-flash": FLASH_COLOR,
+  "doc-ask-mark": `background-color: ${MARK_COLOR};`,
+  "doc-ask-comment": `background-color: ${COMMENT_COLOR};`,
+  "doc-ask-comment-sent": `text-decoration: underline dotted ${SENT_COMMENT_LINE}; text-decoration-thickness: 2px; text-underline-offset: 3px;`,
+  "doc-ask-flash": `background-color: ${FLASH_COLOR};`,
 } as const;
 type SharedHighlightName = keyof typeof SHARED_HIGHLIGHTS;
 const sharedHighlights = new Map<SharedHighlightName, SharedHighlight>();
@@ -182,7 +186,7 @@ function sharedHighlight(name: SharedHighlightName): SharedHighlight | null {
   if (!sharedHighlightStyle) {
     const style = document.createElement("style");
     style.textContent = Object.entries(SHARED_HIGHLIGHTS)
-      .map(([kind, color]) => `::highlight(${kind}) { background-color: ${color}; }`)
+      .map(([kind, declarations]) => `::highlight(${kind}) { ${declarations} }`)
       .join(" ");
     document.head.appendChild(style);
     sharedHighlightStyle = true;
@@ -221,7 +225,8 @@ export function decoratePreview(
   let painted: LocatedMark[] = [];
   let frame = 0;
 
-  const highlightOf = (mark: LocatedMark) => sharedHighlight(mark.comment ? "doc-ask-comment" : "doc-ask-mark");
+  const highlightOf = (mark: LocatedMark) =>
+    sharedHighlight(mark.comment ? (mark.sent ? "doc-ask-comment-sent" : "doc-ask-comment") : "doc-ask-mark");
   const unpaint = () => {
     for (const mark of painted) highlightOf(mark)?.delete(mark.range);
     painted = [];
@@ -596,6 +601,8 @@ interface LocatedMark {
   number: number | null;
   /** A reader's instruction, painted pink and followed by no reference. */
   comment: boolean;
+  /** An instruction already sent, underlined instead of filled. */
+  sent: boolean;
 }
 
 /** The node and offset just past the superscript reference that follows `offset` in `nodes[index]`. */
@@ -635,7 +642,7 @@ function located(
   hoverRange.setStart(start.node, start.offset);
   const hoverEnd = mark.number === null || comment ? end : pastReference(nodes, after.index, after.offset);
   hoverRange.setEnd(hoverEnd.node, hoverEnd.offset);
-  return { range, hoverRange, number: mark.number, comment };
+  return { range, hoverRange, number: mark.number, comment, sent: comment && mark.sent === true };
 }
 
 /**

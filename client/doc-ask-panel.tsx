@@ -1488,13 +1488,23 @@ export function NoteDetail({
   // The reader's instructions on passages of this footnote, painted pink after the follow-up
   // links; clicking one opens it for editing.
   const ownInstructions = useMemo(() => (showsNote ? (instructions?.notes ?? []) : []), [showsNote, instructions?.notes]);
-  const marks = useMemo(
-    () => [
-      ...linked.marks,
-      ...ownInstructions.map((n, i) => ({ text: n.meta.footnote?.quote ?? "", number: INSTRUCTION_MARK_BASE + i, comment: true })),
-    ],
-    [linked.marks, ownInstructions],
-  );
+  const marks = useMemo(() => {
+    const source = answer ?? "";
+    // Marks are found in order, so instructions go by where their passage sits.
+    const at = (quote: string) => {
+      const index = source.indexOf(quote);
+      return index === -1 ? Infinity : index;
+    };
+    const instructionMarks = ownInstructions
+      .map((n, i) => ({
+        text: n.meta.footnote?.quote ?? "",
+        number: INSTRUCTION_MARK_BASE + i,
+        comment: true,
+        ...(n.meta.sent ? { sent: true } : {}),
+      }))
+      .sort((a, b) => at(a.text) - at(b.text));
+    return [...linked.marks, ...instructionMarks];
+  }, [answer, linked.marks, ownInstructions]);
   const editInstructionRef = useRef<(index: number, point?: { x: number; y: number }) => void>(() => {});
   editInstructionRef.current = (index, point) => {
     const target = ownInstructions[index];

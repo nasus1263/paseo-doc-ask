@@ -130,18 +130,22 @@ ${notes?.message?.note ?? ""}`);
   const chat = notes.path.startsWith("agent:");
   const ownLabel = chat ? "지시" : "주석";
   const footnotes = notes.notes.filter((note) => !note.meta.comment);
-  const own = notes.notes.filter((note) => note.meta.comment);
+  // In a conversation, instructions still to go come first; those already sent follow, muted.
+  const own = notes.notes
+    .filter((note) => note.meta.comment)
+    .sort((a, b) => (chat ? Number(a.meta.sent ?? false) - Number(b.meta.sent ?? false) : 0));
 
   const row = (note: Footnote) => {
     const [title = "", ...rest] = note.content.split("\n");
     // An instruction shows no number in the answer: list it by its text, then its passage.
     const instruction = chat && note.meta.comment;
+    const sent = instruction && note.meta.sent === true;
     const active = note.label === message?.note;
     return (
       <Pressable
         key={note.label}
         accessibilityRole="button"
-        accessibilityLabel={instruction ? "지시로 이동" : `각주 ${note.number}로 이동`}
+        accessibilityLabel={instruction ? (sent ? "보낸 지시로 이동" : "지시로 이동") : `각주 ${note.number}로 이동`}
         style={({ pressed, hovered }: PressState) => [
           styles.row,
           {
@@ -156,16 +160,19 @@ ${notes?.message?.note ?? ""}`);
           setFocusRequest((n) => n + 1);
         }}
       >
-        <Text style={styles.number}>{instruction ? "•" : note.number}</Text>
+        <Text style={[styles.number, sent && { color: theme.colors.accent }]}>
+          {sent ? "✓" : instruction ? "•" : note.number}
+        </Text>
         <View style={styles.body}>
           {instruction ? (
             <>
-              <Text style={styles.text} numberOfLines={2}>
+              <Text style={[styles.text, sent && { color: theme.colors.foregroundMuted }]} numberOfLines={2}>
                 {rest.join(" ").trim()}
               </Text>
               <Text style={styles.memo} numberOfLines={1}>
                 {note.meta.footnote ? `각주(${note.meta.footnote.title}) 중 ` : ""}“
                 {note.meta.footnote?.quote ?? note.meta.anchor?.quote ?? title.replace(/\*\*/g, "")}”
+                {sent ? " · 보냄" : ""}
               </Text>
             </>
           ) : (

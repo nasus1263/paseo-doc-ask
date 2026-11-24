@@ -617,6 +617,8 @@ export interface Mark {
    * painted pink, with no superscript. `number` still names its footnote for hover and click.
    */
   comment?: boolean;
+  /** An instruction already sent to the agent: underlined instead of filled. */
+  sent?: boolean;
 }
 
 // A highlight may contain a single `=` (as in "a = b"), never `==`.
