@@ -23,7 +23,7 @@ import {
   resetRpc,
 } from "./shared/explain";
 import { resolveLinksRpc } from "./shared/links";
-import { chatNotesReadRpc, chatNotesWriteRpc, chatSettings } from "./shared/chat";
+import { chatNotesReadRpc, chatNotesWriteRpc, chatSettings, directivesSearchRpc } from "./shared/chat";
 import { permissionPromptsStream, permissionRespondRpc } from "./shared/permission";
 import { tempNotesReadRpc, tempNotesWriteRpc } from "./shared/temp-notes";
 import { imageLoadRpc, imageSaveRpc } from "./shared/images";
@@ -69,6 +69,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(resolveLinksRpc, resolveLinks);
   server.handle(chatNotesReadRpc, readChatNotes);
   server.handle(chatNotesWriteRpc, writeChatNotes);
+  server.handle(directivesSearchRpc, () => ({ items: [] }));
   server.handle(imageReadRpc, readImage);
   server.handle(imageSaveRpc, saveImage);
   server.handle(imageLoadRpc, loadImage);

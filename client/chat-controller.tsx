@@ -510,10 +510,23 @@ export function onChatChange(listener: (agentId: string) => void): () => void {
   };
 }
 
+/** The agents with a controller, as one array per change so React can compare it. */
+let agentIds: readonly string[] = [];
+
 function controllerFor(agentId: string): ChatController {
   let controller = controllers.get(agentId);
-  if (!controller) controllers.set(agentId, (controller = new ChatController(agentId)));
+  if (!controller) {
+    controllers.set(agentId, (controller = new ChatController(agentId)));
+    agentIds = [...controllers.keys()];
+    // Controllers are made while rows render; listeners may set state, so tell them after.
+    void Promise.resolve().then(() => notifyChange(agentId));
+  }
   return controller;
+}
+
+/** The agents one of whose answers has been drawn; changes come through `onChatChange`. */
+export function chatAgentIds(): readonly string[] {
+  return agentIds;
 }
 
 /** The controller of `agentId` if one of its answers has been drawn. */

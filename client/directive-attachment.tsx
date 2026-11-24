@@ -1,0 +1,179 @@
+import { type PluginComposer, type PluginComposerItemProps, useComposers } from "@getpaseo/plugin/client";
+import { useEffect, useReducer, useRef, useSyncExternalStore } from "react";
+import { chipLeftWithMessage, directivesAttachment, directivesSource } from "../shared/chat";
+import { chatAgentIds, existingChatController, onChatChange } from "./chat-controller";
+import { chatAnnotationsEnabled, includeCommentsEnabled, onChatSettingsChange } from "./chat-toggle";
+import { lastUserMessage } from "./host";
+
+/**
+ * The reader's unsent instructions ride with their next message as one attachment chip in the
+ * agent's composer, sent by Paseo as its own block after the message. The chip follows the
+ * instructions and the "지시 포함" switch, and stays off a slash command.
+ *
+ * Paseo clears the composer's attachments when the message goes out, and also when the reader
+ * takes the chip off. A chip that left with text that left too went out; one that left the text
+ * behind was taken off. With no text either way, the agent's timeline tells: a new user message
+ * means it went out. Instructions that went out are marked sent; a chip taken off stays off until
+ * the instructions change.
+ */
+
+interface Attached {
+  id: string;
+  labels: readonly string[];
+  /** The latest user message when the chip went on, to compare against once it leaves. */
+  baseline: Promise<string | null>;
+  /** Whether a composer has shown the chip yet; until then its absence is only a stale read. */
+  seen: boolean;
+}
+
+interface AgentState {
+  attached: Attached | null;
+  /** Deciding where a chip went, or marking its instructions sent: hold off a new chip. */
+  settling: boolean;
+  /** The chip the reader took off. */
+  dismissed: string | null;
+  /** The composer's text at the last look. */
+  prompt: string;
+  /** The watcher that reconciles this agent's composer; one at a time. */
+  owner: symbol | null;
+}
+
+/** How long after a chip left the timeline is read for the message it went with. */
+const CHECK_DELAYS_MS = [300, 1000, 2500];
+
+const states = new Map<string, AgentState>();
+const listeners = new Set<() => void>();
+
+function stateOf(agentId: string): AgentState {
+  let state = states.get(agentId);
+  if (!state) states.set(agentId, (state = { attached: null, settling: false, dismissed: null, prompt: "", owner: null }));
+  return state;
+}
+
+function notify(): void {
+  for (const listener of listeners) listener();
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Decides where chip `left` went: marks its instructions sent, or keeps it off. */
+async function settle(agentId: string, left: Attached, withMessage: boolean | null): Promise<void> {
+  const state = stateOf(agentId);
+  state.settling = true;
+  try {
+    let sent = withMessage;
+    if (sent === null) {
+      const before = await left.baseline.catch(() => null);
+      sent = false;
+      for (const delay of CHECK_DELAYS_MS) {
+        await sleep(delay);
+        const now = await lastUserMessage(agentId).catch(() => before);
+        if (now !== before) {
+          sent = true;
+          break;
+        }
+      }
+    }
+    if (sent) await existingChatController(agentId)?.markCommentsSent(left.labels);
+    else state.dismissed = left.id;
+  } catch (cause) {
+    console.error("[doc-ask] Could not settle the instructions chip", cause);
+  } finally {
+    state.settling = false;
+    notify();
+  }
+}
+
+/** Brings `agentId`'s composer in line with its unsent instructions. */
+function reconcile(agentId: string, composer: PluginComposer): void {
+  if (composer.context !== "agent") return;
+  const state = stateOf(agentId);
+  const ours = composer.attachments.filter((attachment) => attachment.sourceId === directivesSource.id);
+  const promptBefore = state.prompt;
+  state.prompt = composer.prompt;
+
+  const attached = state.attached;
+  if (attached) {
+    const shown = ours.some((attachment) => attachment.item.id === attached.id);
+    if (shown) attached.seen = true;
+    else if (attached.seen) {
+      state.attached = null;
+      void settle(agentId, attached, chipLeftWithMessage(promptBefore, composer.prompt));
+    }
+  }
+  if (state.settling) return;
+
+  const pending =
+    chatAnnotationsEnabled() && includeCommentsEnabled() && !composer.prompt.trimStart().startsWith("/")
+      ? (existingChatController(agentId)?.outgoingComments() ?? null)
+      : null;
+  const wanted = pending ? directivesAttachment(pending) : null;
+  const keep = wanted && wanted.id !== state.dismissed ? wanted : null;
+
+  // Chips the plugin takes off itself are not the reader's doing.
+  if (state.attached && state.attached.id !== keep?.id) state.attached = null;
+  for (const attachment of ours) {
+    if (attachment.item.id !== keep?.id) composer.removeAttachment({ sourceId: directivesSource.id, itemId: attachment.item.id });
+  }
+  if (!keep || !pending) return;
+  if (!state.attached) {
+    state.attached = {
+      id: keep.id,
+      labels: pending.labels,
+      baseline: lastUserMessage(agentId),
+      seen: ours.some((attachment) => attachment.item.id === keep.id),
+    };
+  }
+  if (!ours.some((attachment) => attachment.item.id === keep.id)) {
+    composer.addAttachment({ sourceId: directivesSource.id, item: keep });
+  }
+}
+
+function subscribeAll(listener: () => void): () => void {
+  listeners.add(listener);
+  const stopChats = onChatChange(listener);
+  const stopSettings = onChatSettingsChange(listener);
+  return () => {
+    listeners.delete(listener);
+    stopChats();
+    stopSettings();
+  };
+}
+
+/** Keeps one agent's composer in line, wherever its tab is. */
+function Watcher({ agentId }: { agentId: string }) {
+  const composer = useComposers({ agentId })[0];
+  const [tick, bump] = useReducer((n: number) => n + 1, 0);
+  const me = useRef(Symbol(agentId)).current;
+  useEffect(() => subscribeAll(bump), []);
+  useEffect(() => {
+    const state = stateOf(agentId);
+    return () => {
+      if (state.owner !== me) return;
+      state.owner = null;
+      // Another watcher of this agent takes over.
+      notify();
+    };
+  }, [agentId, me]);
+  useEffect(() => {
+    const state = stateOf(agentId);
+    state.owner ??= me;
+    if (composer && state.owner === me) reconcile(agentId, composer);
+  }, [agentId, composer, me, tick]);
+  return null;
+}
+
+/**
+ * A composer item that watches every conversation with drawn answers. Several composers may
+ * show it at once; each agent is reconciled by the first watcher that claimed it.
+ */
+export function DirectiveAttachments(_props: PluginComposerItemProps) {
+  const agentIds = useSyncExternalStore(onChatChange, chatAgentIds);
+  return (
+    <>
+      {agentIds.map((agentId) => (
+        <Watcher key={agentId} agentId={agentId} />
+      ))}
+    </>
+  );
+}

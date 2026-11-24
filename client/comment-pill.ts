@@ -13,7 +13,7 @@ import {
  * A switch in every agent's composer: whether the reader's unsent instructions (their comments)
  * on earlier answers go out with their next message. It shows how many are waiting and lists them
  * in its tooltip. Shown whether or not there are any, and only on web and desktop, where the
- * send hook in `web.ts` can attach them.
+ * plugin draws the answers they are made on. `directive-attachment.tsx` attaches them.
  */
 
 /** How long one instruction or passage may run in the tooltip. */

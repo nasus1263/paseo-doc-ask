@@ -18,6 +18,25 @@ export async function recentTimeline(agentId: string, limit: number): Promise<{ 
   return page.entries.map((entry) => entry.item);
 }
 
+/** How far back the latest user message is looked for. */
+const LAST_USER_MESSAGE_LOOKBACK = 50;
+
+/**
+ * Names the agent's latest user message among its recent timeline entries, so two reads tell
+ * whether a message went out in between. Null when there is none, or no connection.
+ */
+export async function lastUserMessage(agentId: string): Promise<string | null> {
+  if (!client) return null;
+  const page = await client.paseo.agents
+    .ref(agentId)
+    .timeline.refetch({ direction: "tail", limit: LAST_USER_MESSAGE_LOOKBACK, projection: "projected" });
+  for (let i = page.entries.length - 1; i >= 0; i--) {
+    const item = page.entries[i].item;
+    if (item.type === "user_message") return `${item.clientMessageId ?? item.messageId ?? ""}\n${item.text}`;
+  }
+  return null;
+}
+
 /** Puts the cursor in `agentId`'s message box, like Ctrl+L. */
 export function focusComposer(agentId: string): void {
   const composer = client?.composers({ agentId })[0];

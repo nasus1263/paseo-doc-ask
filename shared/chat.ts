@@ -1,4 +1,10 @@
-import { defineRpc, defineSettings } from "@getpaseo/plugin";
+import {
+  defineAttachmentSource,
+  defineRpc,
+  defineSettings,
+  type PluginAttachmentItem,
+  PluginAttachmentSearchPayloadSchema,
+} from "@getpaseo/plugin";
 import { z } from "zod";
 import {
   anchorRange,
@@ -40,6 +46,53 @@ export const chatNotesWriteRpc = defineRpc({
   input: z.object({ agentId: z.string(), text: z.string(), base: z.string() }),
   output: z.object({ status: z.enum(["written", "conflict"]) }),
 });
+
+/**
+ * The reader's unsent instructions ride with their next message as one composer attachment of
+ * this source. The plugin attaches it itself; the source's picker has nothing to offer, since
+ * the search cannot tell which conversation it serves.
+ */
+export const directivesSearchRpc = defineRpc({
+  name: "doc-ask.directives.search",
+  input: z.object({ query: z.string() }),
+  output: PluginAttachmentSearchPayloadSchema,
+});
+
+export const directivesSource = defineAttachmentSource({
+  id: "directives",
+  title: "지시",
+  icon: "MessageSquareQuote",
+  pickerTitle: "보낼 지시",
+  searchPlaceholder: "보낼 지시는 자동으로 첨부됩니다",
+  search: directivesSearchRpc,
+});
+
+const DIRECTIVES_HEADER =
+  "[이전 답변에 대한 사용자 지시] 각 소제목은 그 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 각 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다.";
+
+/** The attachment carrying `pending` instructions; its id changes whenever what goes out does. */
+export function directivesAttachment(pending: { block: string; items: readonly unknown[] }): PluginAttachmentItem {
+  const text = `${DIRECTIVES_HEADER}\n\n${pending.block}`;
+  return {
+    id: `directives:${messageKey(text)}`,
+    identifier: `${pending.items.length}개`,
+    title: "이전 답변에 대한 지시",
+    // Paseo opens only http(s) links, so pressing the chip does nothing.
+    url: "paseo-doc-ask:directives",
+    text,
+    resourceType: "doc-ask-directives",
+  };
+}
+
+/**
+ * Whether the instructions chip left the composer with a message. Sending empties the text and
+ * the attachments together; taking the chip off leaves the text. Null when the text was empty
+ * already, so the composer cannot tell.
+ */
+export function chipLeftWithMessage(promptBefore: string, promptAfter: string): boolean | null {
+  if (!promptBefore.trim()) return null;
+  return !promptAfter.trim();
+}
 
 /**
  * A stable key for a message: a hash of its text. The provider's message id cannot be used:

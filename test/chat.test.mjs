@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { anchorAt, anchorRange, annotateChat, answerAges, chatMarks, chatNotes, copyComments, messageKey, markSent, unsentComments } from "../shared/chat.ts";
+import { PluginAttachmentItemSchema } from "@getpaseo/plugin";
+import {
+  anchorAt,
+  anchorRange,
+  annotateChat,
+  answerAges,
+  chatMarks,
+  chatNotes,
+  chipLeftWithMessage,
+  copyComments,
+  directivesAttachment,
+  messageKey,
+  markSent,
+  unsentComments,
+} from "../shared/chat.ts";
 import { setNoteMeta } from "../shared/markdown.ts";
 
 test("messageKey hashes the text, ignoring surrounding whitespace", () => {
@@ -136,6 +150,25 @@ test("unsentComments quotes only the reader's comments not sent yet, and markSen
   assert.equal(unsentComments(chatNotes(sent), answers), null);
   // Sent comments keep their anchor and stay in the copy-all output.
   assert.equal(copyComments(text, "m", chatNotes(sent)), "> 멱등성\n\n동의함\n\n> 캐시\n\n예시 필요");
+});
+
+test("directivesAttachment carries the header and the block, with an id that follows the text", () => {
+  const pending = { block: "### 직전 답변\n\n> 캐시\n\n예시 필요", labels: ["3"], items: [{ quote: "캐시", comment: "예시 필요" }] };
+  const item = directivesAttachment(pending);
+  assert.ok(item.text.startsWith("[이전 답변에 대한 사용자 지시]"));
+  assert.ok(item.text.endsWith(pending.block));
+  assert.equal(item.identifier, "1개");
+  assert.equal(PluginAttachmentItemSchema.safeParse(item).success, true);
+  // Same directives, same chip; any change to what goes out gives a new one.
+  assert.equal(directivesAttachment({ ...pending }).id, item.id);
+  assert.notEqual(directivesAttachment({ ...pending, block: `${pending.block}!` }).id, item.id);
+});
+
+test("chipLeftWithMessage tells a send from a removal by the composer text", () => {
+  assert.equal(chipLeftWithMessage("질문", ""), true);
+  assert.equal(chipLeftWithMessage("질문", "질문"), false);
+  assert.equal(chipLeftWithMessage("", ""), null);
+  assert.equal(chipLeftWithMessage("  ", ""), null);
 });
 
 test("unsentComments sends comments on answers of unknown age first", () => {
