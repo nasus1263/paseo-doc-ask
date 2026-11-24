@@ -28,6 +28,7 @@ paseo plugin add git:nasus1263/paseo-doc-ask
   - 입력한 채로 보내지 않고 닫으면 **임시 각주**로 남는다(파란 구절, 누르면 이어 쓰기, 휴지통이나 내용 비우고 닫기로 삭제). AI·문서와는 무관.
 - 답은 문서에 형광펜(`==구절==[^n]`)으로, 각주 본문은 옆 `<이름>.comment.md`에 저장된다.
 - 사이드 **주석** 패널에서 각주 목록, 후속 질문, 북마크, 메모, 삭제.
+- [paseo-textarea](https://github.com/nasus1263/paseo-textarea)가 설치되어 있으면 그 편집 단축키(Shift+Enter 목록 이어쓰기, Tab 들여쓰기, Ctrl+D, Alt+↑↓, 괄호 감싸기, `->` 화살표 등)가 입력 칸, 후속 질문, 메모, 프롬프트 칸에서도 동작한다.
 - 에이전트 답변: Command Center(Ctrl/⌘K) → **대화 주석 켜기**. 답변에 단 지시는 다음 메시지에 자동으로 붙는다.
 
 자세한 내용은 [OVERVIEW.md](OVERVIEW.md).

@@ -4,6 +4,7 @@ import { type GestureResponderEvent, Pressable, type TextInput as NativeTextInpu
 import type { AskMode } from "../shared/explain";
 import { keptLength } from "../shared/markdown";
 import { IconButton } from "./controls";
+import { textareaKeys } from "./textarea-keys";
 import type { Theme } from "./doc-ask-panel";
 import { newTempNoteId, useTempNotes } from "./temp-notes";
 import { ASK_ACTIONS, holdHighlight, keepSelectionOnPress, paintTempNotes, type TempPainter, watchSelection } from "./web";
@@ -402,6 +403,7 @@ export function SelectionComposer({
         key={draft.id}
         autoFocus
         multiline
+        {...textareaKeys}
         value={text}
         editable={!saving}
         onChangeText={edit}

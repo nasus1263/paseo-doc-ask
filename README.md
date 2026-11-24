@@ -28,6 +28,7 @@ Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins
   - Closing the box with text in it, without sending, keeps it as a **draft note** (blue passage; click to continue, delete with the trash button or by clearing the text). It never reaches the AI or the document.
 - Answers are saved as a highlight (`==text==[^n]`) in the document, and the footnote body goes to `<name>.comment.md` next to it.
 - The side **주석** panel lists footnotes. You can ask follow-ups, bookmark, add memos, or delete.
+- With [paseo-textarea](https://github.com/nasus1263/paseo-textarea) installed, its editing keys (Shift+Enter list continuation, Tab indent, Ctrl+D, Alt+Up/Down, bracket wrapping, `->` arrows, …) also work in the input box, follow-up, memo, and prompt fields.
 - Agent replies: turn on **대화 주석 켜기** in the Command Center (Ctrl/⌘K). Notes on replies can be attached to your next message automatically.
 
 See [OVERVIEW.md](OVERVIEW.md) for full details.

@@ -59,6 +59,7 @@ import { onJumpRequest, takeJump } from "./jumps";
 import { SelectionComposer, useSelectionDraft } from "./selection-composer";
 import { IconButton } from "./controls";
 import { NoteTitle, TitledUnit } from "./note-title";
+import { textareaKeys } from "./textarea-keys";
 import { directoryOf } from "../shared/links";
 import { RichMarkdown, useLocalImages } from "./rich-markdown";
 import { followAnswer, newRequestId, openNotesPanel } from "./host";
@@ -1190,6 +1191,7 @@ export function PromptModal({ open, theme, onClose }: { open: boolean; theme: Th
         {ready ? (
           <TextInput
             multiline
+            {...textareaKeys}
             value={draft}
             onChangeText={setDraft}
             placeholder="예: 간단간결히 설명한다."
@@ -1319,6 +1321,7 @@ export function MemoModal({
         <TextInput
           autoFocus
           multiline
+          {...textareaKeys}
           value={draft}
           onChangeText={setDraft}
           placeholder="메모"
@@ -1694,6 +1697,7 @@ export function NoteDetail({
             askFollowUp();
           }}
           multiline
+          {...textareaKeys}
           editable={message.kind !== "pending"}
           placeholder="이 각주에 대해 후속 질문 (Enter 전송, Shift+Enter 줄바꿈)"
           placeholderTextColor={theme.colors.foregroundMuted}
