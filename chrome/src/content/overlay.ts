@@ -1,4 +1,5 @@
 import type { AskMode } from "../messages";
+import { attachTextareaKeys } from "../textarea-keys";
 import { UI_HOST_ID } from "./page-text";
 
 /**
@@ -98,6 +99,7 @@ export class Overlay {
     this.root.append(box);
     this.box = box;
     const input = box.querySelector("textarea") as HTMLTextAreaElement;
+    attachTextareaKeys(input);
     const status = box.querySelector(".status") as HTMLSpanElement;
     const applySize = () => {
       if (!boxSize) return;

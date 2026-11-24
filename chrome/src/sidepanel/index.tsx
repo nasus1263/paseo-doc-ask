@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { chatNotes } from "../../../shared/chat";
 import { type Footnote, splitFollowUps, splitTitle } from "../../../shared/markdown";
 import { AUTO, type AskMode, type PanelRequest, type PanelState, type UrlRule } from "../messages";
+import { attachTextareaKeys, textareaKeysRef } from "../textarea-keys";
 import { Markdown } from "./markdown";
 
 /**
@@ -446,6 +447,7 @@ function NoteView({ note, send }: { note: Footnote; send: Send }) {
         />
       )}
       <textarea
+        ref={textareaKeysRef}
         className="follow-up"
         rows={2}
         value={question}
@@ -526,6 +528,7 @@ function PickedBox({
   const [value, setValue] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => input.current?.focus(), []);
+  useEffect(() => (input.current ? attachTextareaKeys(input.current) : undefined), []);
   const submit = (mode: AskMode) => {
     const question = value.trim();
     if (mode === "question" && !question) {

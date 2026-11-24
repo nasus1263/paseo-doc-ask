@@ -13,6 +13,7 @@
     "dompurify": "^3.5.0",
     "marked": "^18.2.1",
     "mermaid": "^12.3.0",
+    "paseo-textarea": "github:nasus1263/paseo-textarea",
     "react": "19.1.0",
     "react-dom": "19.1.0"
   },
