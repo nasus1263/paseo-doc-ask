@@ -59,7 +59,7 @@ export function ChatMessage({
   const decorations = useRef<PreviewDecorations | null>(null);
   const [question, setQuestion] = useState<MessageSelection | null>(null);
   const tempTarget = useMemo(() => ({ file: `agent:${agentId}`, scope: key }), [agentId, key]);
-  const { draft, close, focused, typed, open } = useSelectionDraft(content, tempTarget);
+  const { draft, close, focused, typed, attached, open } = useSelectionDraft(content, tempTarget);
 
   // Footnote tooltip; it stays open briefly after the pointer leaves the passage so the pointer
   // can move onto it.
@@ -94,6 +94,7 @@ export function ChatMessage({
         initial: controller.commentText(note.label),
         editLabel: note.label,
         excluded: note.meta.excluded ?? false,
+        images: note.meta.images,
       });
     },
     [controller, open],
@@ -192,22 +193,23 @@ export function ChatMessage({
             draft={draft}
             focused={focused}
             typed={typed}
+            attached={attached}
             theme={theme}
             containerWidth={size?.width ?? 0}
             containerHeight={size?.height ?? 0}
             commentLabel="지시"
             nextMessageToggle
             onClose={close}
-            onComment={async (comment, { excluded }) => {
+            onComment={async (comment, { excluded, images }) => {
               if (draft.editLabel) {
-                const failure = await controller.editComment(draft.editLabel, comment, excluded);
+                const failure = await controller.editComment(draft.editLabel, comment, excluded, images);
                 if (failure) toast.error(failure);
                 else toast.show("지시를 고쳤습니다.", { variant: "success" });
                 return failure === null;
               }
               const selection = picked();
               if (!selection) return false;
-              const failure = await controller.addComment(selection, comment, excluded);
+              const failure = await controller.addComment(selection, comment, excluded, images);
               if (failure) {
                 toast.error(failure);
                 return false;
@@ -218,11 +220,11 @@ export function ChatMessage({
               setTimeout(() => focusComposer(agentId), 0);
               return true;
             }}
-            onAsk={(mode, typed) => {
+            onAsk={(mode, typed, images) => {
               const selection = picked();
               if (!selection) return;
               if (mode === "question" && !typed) setQuestion(selection);
-              else void controller.askMessage(selection, mode, typed);
+              else void controller.askMessage(selection, mode, typed, images);
             }}
           />
         ) : null}

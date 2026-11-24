@@ -31,8 +31,8 @@ export interface NoteSelection {
 }
 
 export interface NotesActions {
-  /** `question` is the typed question or request, if any. */
-  ask(selection: NoteSelection, mode: AskMode, question?: string): void;
+  /** `question` is the typed question or request, if any; `images` the pasted ones, by stored id. */
+  ask(selection: NoteSelection, mode: AskMode, question?: string, images?: string[]): void;
   toggleBookmark(label: string): void;
   /** Holds an unsent instruction back from the next message, or lets it go again. Chat only. */
   toggleExcluded?(label: string): void;

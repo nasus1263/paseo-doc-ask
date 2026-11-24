@@ -288,7 +288,7 @@ export function annotateChat(
   heading: string,
   subject: string,
   answer: string,
-  options: { comment?: boolean; excluded?: boolean } = {},
+  options: { comment?: boolean; excluded?: boolean; images?: string[] } = {},
 ): { comments: string; id: string; replaced: string[] } {
   const replaced: string[] = [];
   if (!options.comment) {
@@ -308,6 +308,7 @@ export function annotateChat(
     anchor: anchorAt(key, text, range),
     ...(options.comment ? { comment: true } : {}),
     ...(options.comment && options.excluded ? { excluded: true } : {}),
+    ...(options.comment && options.images?.length ? { images: options.images } : {}),
   };
   return { comments: setNoteMeta(appended, id, meta) ?? appended, id, replaced };
 }

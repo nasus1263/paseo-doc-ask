@@ -4,6 +4,7 @@ import { type GestureResponderEvent, Pressable, type TextInput as NativeTextInpu
 import type { AskMode } from "../shared/explain";
 import { keptLength } from "../shared/markdown";
 import { IconButton } from "./controls";
+import { ImageStrip, useImageAttachments } from "./image-attachments";
 import { textareaKeys } from "./textarea-keys";
 import type { Theme } from "./doc-ask-panel";
 import { newTempNoteId, useTempNotes } from "./temp-notes";
@@ -55,6 +56,8 @@ export interface SelectionDraft {
   editLabel?: string;
   /** Whether the instruction is held back from the next message, to start with. */
   excluded?: boolean;
+  /** Images to start with, by stored id: those of a reopened 임시 각주 or an edited instruction. */
+  images?: string[];
 }
 
 /** Where 임시 각주 of a view are kept: `file` names the document or agent, `scope` the message. */
@@ -89,6 +92,8 @@ export function useSelectionDraft(
   focused: MutableRefObject<boolean>;
   /** What is typed in the open box, kept by the box. */
   typed: MutableRefObject<string>;
+  /** The stored ids of the images pasted into the open box, kept by the box. */
+  attached: MutableRefObject<string[]>;
   /** Opens the box on `selection`, such as an instruction to edit. */
   open: (selection: Omit<SelectionDraft, "id">) => void;
 } {
@@ -96,6 +101,7 @@ export function useSelectionDraft(
   const focused = useRef(false);
   const count = useRef(0);
   const typed = useRef("");
+  const attached = useRef<string[]>([]);
   const open = useRef<SelectionDraft | null>(null);
   const tempNotes = useTempNotes(temp?.file ?? null, temp?.scope ?? "");
   const tempRef = useRef(tempNotes);
@@ -116,6 +122,7 @@ export function useSelectionDraft(
           text: previous.text,
           hint: keptLength(previous.prefix),
           input: typed.current,
+          ...(attached.current.length ? { images: attached.current } : {}),
         });
       }
     }
@@ -123,6 +130,7 @@ export function useSelectionDraft(
     setClosing(false);
     open.current = next;
     typed.current = next?.initial ?? "";
+    attached.current = next?.images ?? [];
     if (!next) focused.current = false;
     setDraft(next);
   }, []);
@@ -131,7 +139,7 @@ export function useSelectionDraft(
   const request = useCallback(
     (next: SelectionDraft | null, submitted = false) => {
       if (pending.current) return;
-      if (confirmClose && !submitted && open.current && typed.current.trim()) {
+      if (confirmClose && !submitted && open.current && (typed.current.trim() || attached.current.length)) {
         pending.current = { next };
         setClosing(true);
         return;
@@ -164,7 +172,7 @@ export function useSelectionDraft(
   useEffect(() => {
     painter.current = paintTempNotes(container.current, (tempId, selection) => {
       const note = tempRef.current.find(tempId);
-      if (note) replace({ id: ++count.current, ...selection, initial: note.input, tempId });
+      if (note) replace({ id: ++count.current, ...selection, initial: note.input, images: note.images, tempId });
     });
     return () => {
       painter.current?.dispose();
@@ -183,7 +191,7 @@ export function useSelectionDraft(
     (selection: Omit<SelectionDraft, "id">) => replace({ id: ++count.current, ...selection }),
     [replace],
   );
-  return { draft, close, discard, closing, settleClose, focused, typed, open: openDraft };
+  return { draft, close, discard, closing, settleClose, focused, typed, attached, open: openDraft };
 }
 
 /** Key events from the text field; on web `nativeEvent` is the DOM keyboard event. */
@@ -203,6 +211,7 @@ export function SelectionComposer({
   draft,
   focused,
   typed,
+  attached,
   theme,
   containerWidth,
   containerHeight,
@@ -218,6 +227,8 @@ export function SelectionComposer({
   focused: MutableRefObject<boolean>;
   /** Follows the typed text, so closing the box can keep it as a 임시 각주. */
   typed: MutableRefObject<string>;
+  /** Follows the pasted images' stored ids, so closing the box can keep them with the text. */
+  attached: MutableRefObject<string[]>;
   theme: Theme;
   containerWidth: number;
   containerHeight: number;
@@ -228,10 +239,13 @@ export function SelectionComposer({
    * holds it back, passed to `onComment` as `excluded`.
    */
   nextMessageToggle?: boolean;
-  /** Saves the typed text as a comment; resolves true when saved. Absent where there are no comments. */
-  onComment?: (text: string, options: { excluded: boolean }) => Promise<boolean>;
-  /** Asks the AI; `text` is the typed request or question, if any. */
-  onAsk: (mode: AskMode, text: string | undefined) => void;
+  /**
+   * Saves the typed text and pasted images (stored ids) as a comment; resolves true when saved.
+   * Absent where there are no comments.
+   */
+  onComment?: (text: string, options: { excluded: boolean; images: string[] }) => Promise<boolean>;
+  /** Asks the AI; `text` is the typed request or question, if any; `images` the pasted ones. */
+  onAsk: (mode: AskMode, text: string | undefined, images: string[]) => void;
   /** Closes the box; `submitted` once its text was sent. */
   onClose: (submitted?: boolean) => void;
   /** Whether closing waits for the reader to confirm dropping the typed text. */
@@ -257,28 +271,52 @@ export function SelectionComposer({
     typed.current = next;
     setText(next);
   };
-  // Clearing the text before closing drops the 임시 각주.
+  const attachments = useImageAttachments(draft.images, draft.id, (ids) => {
+    attached.current = ids;
+  });
+  const [needsQuestion, setNeedsQuestion] = useState(false);
+  useEffect(() => setNeedsQuestion(false), [draft.id]);
+  // Pasting an image into the text field attaches it.
+  const { listen } = attachments;
+  useEffect(() => listen(input.current), [draft.id, listen]);
+  // Clearing the text and images before closing drops the 임시 각주.
   const removeTemp = () => {
     edit("");
+    attached.current = [];
     onClose();
   };
   // Pressing a button must not blur the text field first.
   useEffect(() => keepSelectionOnPress(bar.current), [draft.id]);
 
+  /** Whether the pasted images are all stored; until then nothing is sent. */
+  const imagesReady = () => {
+    if (!attachments.uploading) return true;
+    toast.show("이미지를 올리는 중입니다. 잠시 후 다시 보내세요.");
+    return false;
+  };
+
   // An empty comment is allowed: it only points the agent at the passage.
   const save = async () => {
     const comment = text.trim();
-    if (saving || !onComment) return;
+    if (saving || !onComment || !imagesReady()) return;
     setSaving(true);
     try {
-      if (await onComment(comment, { excluded })) onClose(true);
+      if (await onComment(comment, { excluded, images: attachments.ids })) onClose(true);
     } finally {
       setSaving(false);
     }
   };
 
   const ask = (mode: AskMode) => {
-    onAsk(mode, text.trim() || undefined);
+    if (!imagesReady()) return;
+    const typedText = text.trim() || undefined;
+    // A question with images but no words has nothing to ask yet; the question dialog would drop them.
+    if (mode === "question" && !typedText && attachments.ids.length > 0) {
+      setNeedsQuestion(true);
+      input.current?.focus();
+      return;
+    }
+    onAsk(mode, typedText, attachments.ids);
     onClose(true);
   };
 
@@ -414,11 +452,18 @@ export function SelectionComposer({
           focused.current = false;
         }}
         onKeyPress={(event) => onKeyPress(event as unknown as KeyEvent)}
-        placeholder={draft.editLabel ? `${commentLabel} 수정` : "내용 입력"}
+        placeholder={
+          needsQuestion
+            ? "질문을 입력하세요"
+            : draft.editLabel
+              ? `${commentLabel} 수정 (이미지 붙여넣기 가능)`
+              : "내용 입력 (이미지 붙여넣기 가능)"
+        }
         placeholderTextColor={theme.colors.foregroundMuted}
         accessibilityLabel={`${commentLabel}, 또는 설명 요청이나 질문 내용`}
         style={[styles.input, size ? { flex: 1 } : { height: inputHeight }]}
       />
+      <ImageStrip images={attachments.images} theme={theme} onRemove={attachments.remove} />
       <View style={styles.row}>
         {ASK_ACTIONS.map((action) => (
           <IconButton
@@ -468,7 +513,7 @@ export function SelectionComposer({
           />
         ) : null}
         <Text style={styles.hint} numberOfLines={1}>
-          {saving ? "저장 중…" : `Enter 질문(비면 설명)${onComment ? ` · Ctrl+Enter ${commentLabel}${draft.editLabel ? " 저장" : ""}` : ""} · Shift+Enter 줄바꿈 · Esc 취소`}
+          {saving ? "저장 중…" : attachments.uploading ? "이미지 올리는 중…" : `Enter 질문(비면 설명)${onComment ? ` · Ctrl+Enter ${commentLabel}${draft.editLabel ? " 저장" : ""}` : ""} · Shift+Enter 줄바꿈 · Esc 취소`}
         </Text>
       </View>
       <View accessibilityLabel="크기 조절" style={styles.gripArea} {...grip}>

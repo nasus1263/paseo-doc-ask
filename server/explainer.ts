@@ -1,6 +1,7 @@
 import type { RpcInput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { EXPLAINER_LABEL as LABEL, type explainRpc, type resetRpc } from "../shared/explain";
+import { readStoredImage } from "./image-store";
 import { READ_TOOLS, runDeciding, type Decide, type PermissionRequest } from "./permissions";
 import { permissionPrompts, type PermissionPrompts } from "./prompts";
 import { AgentPool } from "./pool";
@@ -88,7 +89,14 @@ async function ask(
   try {
     // A throw, such as for an archived or deleted agent, discards the agent.
     const directory = await workspaceDirectory(paseo, input.workspaceId);
-    result = await runDeciding(agent, buildPrompt(agentId, input, extraPrompt, directory), RUN_TIMEOUT_MS, askingUser(agentId));
+    const attached = await withStoredImages(input);
+    result = await runDeciding(
+      agent,
+      buildPrompt(agentId, attached.input, extraPrompt, directory),
+      RUN_TIMEOUT_MS,
+      askingUser(agentId),
+      attached.images,
+    );
   } finally {
     stopStreaming?.();
   }
@@ -220,17 +228,21 @@ export function buildPrompt(
       "</elements>",
     );
   }
+  // Images go to the provider in order: the request's own first, then each note's.
+  let nextImage = (input.images?.length ?? 0) + 1;
   if (input.readerNotes?.length) {
     parts.push(
       "",
       "사용자가 이 페이지에 남긴 주석이다. 사용자의 생각이나 요청이므로 답할 때 따르거나 참고한다.",
       "<reader_notes>",
-      ...input.readerNotes.map(({ quote, comment }) => {
+      ...input.readerNotes.map(({ quote, comment, images }) => {
         const quoted = quote
           .split("\n")
           .map((line) => `> ${line}`)
           .join("\n");
-        return comment ? `${quoted}\n${comment}` : quoted;
+        const attached = images?.length ? `(첨부: ${imageNames(nextImage, images.length)})` : "";
+        nextImage += images?.length ?? 0;
+        return [quoted, comment, attached].filter(Boolean).join("\n");
       }),
       "</reader_notes>",
     );
@@ -250,9 +262,50 @@ export function buildPrompt(
   } else {
     parts.push("위 선택 부분이 이해하기 어렵다. 쉽게 설명해 줘.");
   }
+  if (input.images?.length) {
+    parts.push(`사용자가 이 요청에 ${imageNames(1, input.images.length)}를 첨부했다. 이미지를 보고 답한다.`);
+  }
   const extra = extraPrompt.trim();
   if (extra) parts.push("<instructions>", extra, "</instructions>");
   return parts.join("\n");
+}
+
+/** How `count` images numbered from `first` are named in the prompt: "이미지 2", "이미지 2–4". */
+function imageNames(first: number, count: number): string {
+  return count === 1 ? `이미지 ${first}` : `이미지 ${first}–${first + count - 1}`;
+}
+
+type ExplainInput = RpcInput<typeof explainRpc>;
+
+/**
+ * The stored images a request names, in the order the prompt numbers them, with the request
+ * left naming only those still stored, so the numbers match what the provider receives.
+ */
+export async function withStoredImages(
+  input: ExplainInput,
+  read: (id: string) => Promise<{ data: string; mimeType: string } | null> = readStoredImage,
+): Promise<{ input: ExplainInput; images: { data: string; mimeType: string }[] }> {
+  const images: { data: string; mimeType: string }[] = [];
+  const keep = async (ids: string[] | undefined) => {
+    const kept: string[] = [];
+    for (const id of ids ?? []) {
+      const image = await read(id);
+      if (!image) {
+        console.error(`Attached image ${id} is gone; asking without it.`);
+        continue;
+      }
+      images.push(image);
+      kept.push(id);
+    }
+    return kept;
+  };
+  const own = await keep(input.images);
+  const readerNotes = [];
+  for (const note of input.readerNotes ?? []) readerNotes.push({ ...note, images: await keep(note.images) });
+  return {
+    input: { ...input, images: own, ...(input.readerNotes ? { readerNotes } : {}) },
+    images,
+  };
 }
 
 /** The workspace's folder, so the explainer knows where to look; null when unknown. */

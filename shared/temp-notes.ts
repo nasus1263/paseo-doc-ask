@@ -16,6 +16,8 @@ export const tempNoteSchema = z.object({
   hint: z.number(),
   /** What was typed. */
   input: z.string(),
+  /** Images pasted into the box, by stored id. */
+  images: z.array(z.string()).optional(),
   updatedAt: z.number(),
 });
 export type TempNote = z.output<typeof tempNoteSchema>;

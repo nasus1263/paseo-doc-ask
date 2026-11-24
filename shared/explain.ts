@@ -1,5 +1,6 @@
 import { defineRpc, defineSettings, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
+import { imageIdsSchema } from "./images";
 
 /** The label key of explainer agents; its value is the workspace the explainer serves. */
 export const EXPLAINER_LABEL = "paseo-doc-ask";
@@ -35,7 +36,12 @@ export const explainRpc = defineRpc({
      * The reader's own notes on the page not yet sent with a question and not held back: each
      * passage and what the reader wrote about it. They go out once, with the next question.
      */
-    readerNotes: z.array(z.object({ quote: z.string(), comment: z.string() })).max(100).optional(),
+    readerNotes: z
+      .array(z.object({ quote: z.string(), comment: z.string(), images: imageIdsSchema.optional() }))
+      .max(100)
+      .optional(),
+    /** Images pasted with the question or request, by stored id (`imageSaveRpc`). */
+    images: imageIdsSchema.optional(),
   }),
   output: z.object({ answer: z.string() }),
 });

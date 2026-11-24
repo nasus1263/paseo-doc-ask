@@ -222,7 +222,7 @@ async function handlePanel(request: PanelRequest): Promise<void> {
       void sendTab(active.tabId, { type: "reveal", label: request.label });
       return;
     case "note.ask":
-      void page?.askNote(request.label, request.selected, request.mode, request.question, request.whole);
+      void page?.askNote(request.label, request.selected, request.mode, request.question, request.whole, request.images);
       return;
     case "note.delete":
       void page?.removeNote(request.label);
@@ -278,13 +278,13 @@ chrome.runtime.onMessage.addListener((request: ContentRequest, sender, respond) 
     }
     case "ask":
       openPanel(tabId);
-      void pages.get(request.selection.url).askPage(request.selection, request.mode, request.question);
+      void pages.get(request.selection.url).askPage(request.selection, request.mode, request.question, request.images);
       return false;
     case "comment":
       openPanel(tabId);
       void pages
         .get(request.selection.url)
-        .addComment(request.selection, request.comment, request.excluded)
+        .addComment(request.selection, request.comment, request.excluded, request.images)
         .then((error) => respond({ error }));
       return true;
     case "note.open":

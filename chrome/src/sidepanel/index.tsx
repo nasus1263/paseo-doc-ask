@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ClipboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { chatNotes } from "../../../shared/chat";
 import { type Footnote, splitFollowUps, splitTitle } from "../../../shared/markdown";
-import { AUTO, type AskMode, type PanelRequest, type PanelState, type UrlRule } from "../messages";
+import { AUTO, type AskMode, type PanelRequest, type PanelState, type PastedImage, type UrlRule } from "../messages";
+import { type Attached, pastedFiles, readPasted } from "../pasted-images";
 import { attachTextareaKeys, textareaKeysRef } from "../textarea-keys";
 import { Markdown } from "./markdown";
 
@@ -389,8 +390,16 @@ function NoteView({ note, send }: { note: Footnote; send: Send }) {
     setPicked(null);
   }, [note.label]);
 
-  const ask = (selected: string, mode: AskMode, text?: string, whole = false) =>
-    send({ type: "note.ask", label: note.label, selected, mode, ...(text ? { question: text } : {}), whole });
+  const ask = (selected: string, mode: AskMode, text?: string, whole = false, images: PastedImage[] = []) =>
+    send({
+      type: "note.ask",
+      label: note.label,
+      selected,
+      mode,
+      ...(text ? { question: text } : {}),
+      whole,
+      ...(images.length ? { images } : {}),
+    });
 
   const onMouseUp = () => {
     setTimeout(() => {
@@ -439,8 +448,8 @@ function NoteView({ note, send }: { note: Footnote; send: Send }) {
           top={picked.top}
           text={picked.text}
           onClose={() => setPicked(null)}
-          onAsk={(mode, text) => {
-            ask(picked.text, mode, text);
+          onAsk={(mode, text, images) => {
+            ask(picked.text, mode, text, false, images);
             setPicked(null);
             getSelection()?.removeAllRanges();
           }}
@@ -522,20 +531,23 @@ function PickedBox({
 }: {
   top: number;
   text: string;
-  onAsk: (mode: AskMode, question?: string) => void;
+  onAsk: (mode: AskMode, question: string | undefined, images: PastedImage[]) => void;
   onClose: () => void;
 }) {
   const [value, setValue] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => input.current?.focus(), []);
   useEffect(() => (input.current ? attachTextareaKeys(input.current) : undefined), []);
+  const pasted = usePastedImages();
+  const typed = value.trim() !== "" || pasted.attached.length > 0;
   const submit = (mode: AskMode) => {
+    if (pasted.reading) return;
     const question = value.trim();
     if (mode === "question" && !question) {
       input.current?.focus();
       return;
     }
-    onAsk(mode, question || undefined);
+    onAsk(mode, question || undefined, pasted.attached.map((entry) => entry.image));
   };
   return (
     <div className="picked" style={{ top }} onMouseUp={(event) => event.stopPropagation()}>
@@ -544,19 +556,22 @@ function PickedBox({
         ref={input}
         rows={1}
         value={value}
-        placeholder="내용 입력 · Enter 질문(비우면 설명) · Esc 닫기"
+        placeholder="내용 입력 · Enter 질문(비우면 설명) · Esc 닫기 · 이미지 붙여넣기"
         onChange={(event) => setValue(event.target.value)}
+        onPaste={pasted.onPaste}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape") {
             event.preventDefault();
-            if (!value.trim() || confirm("입력한 내용을 버리고 닫을까요?")) onClose();
+            if (!typed || confirm("입력한 내용을 버리고 닫을까요?")) onClose();
           } else if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();
             submit(value.trim() ? "question" : "term");
           }
         }}
       />
+      <ImageStrip pasted={pasted} />
+      {pasted.error && <div className="picked-error">{pasted.error}</div>}
       <div className="row">
         <IconButton title="설명" onClick={() => submit("term")} icon={ICON.term} />
         <IconButton title="시각화" onClick={() => submit("visual")} icon={ICON.visual} />
@@ -565,11 +580,59 @@ function PickedBox({
         <IconButton
           title="닫기"
           onClick={() => {
-            if (!value.trim() || confirm("입력한 내용을 버리고 닫을까요?")) onClose();
+            if (!typed || confirm("입력한 내용을 버리고 닫을까요?")) onClose();
           }}
           icon={ICON.close}
         />
       </div>
+    </div>
+  );
+}
+
+/** Images pasted into a text field, read in the panel and sent with the request. */
+function usePastedImages() {
+  const [attached, setAttached] = useState<Attached[]>([]);
+  const [reading, setReading] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  // Counts kept outside React so a paste of several images checks the limit against each other.
+  const count = useRef(0);
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = pastedFiles(event.nativeEvent);
+    if (files.length === 0) return;
+    event.preventDefault();
+    setError(null);
+    for (const file of files) {
+      const at = count.current++;
+      setReading((n) => n + 1);
+      void readPasted(file, at).then((result) => {
+        setReading((n) => n - 1);
+        if (typeof result === "string") {
+          count.current--;
+          setError(result);
+        } else setAttached((list) => [...list, result]);
+      });
+    }
+  };
+  const remove = (entry: Attached) => {
+    count.current--;
+    setAttached((list) => list.filter((other) => other !== entry));
+  };
+  return { attached, reading: reading > 0, error, onPaste, remove };
+}
+
+/** The pasted images as thumbnails, each with a button that removes it. */
+function ImageStrip({ pasted }: { pasted: ReturnType<typeof usePastedImages> }) {
+  if (pasted.attached.length === 0) return null;
+  return (
+    <div className="images">
+      {pasted.attached.map((entry, index) => (
+        <div className="thumb" key={entry.url + index}>
+          <img src={entry.url} alt={`첨부 이미지 ${index + 1}`} />
+          <button type="button" title="이미지 삭제" onClick={() => pasted.remove(entry)}>
+            ✕
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

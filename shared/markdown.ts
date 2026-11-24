@@ -359,7 +359,7 @@ export function annotate(
   label: string,
   subject: string,
   answer: string,
-  options: { comment?: boolean } = {},
+  options: { comment?: boolean; images?: string[] } = {},
 ): { doc: string; comments: string; id: string; replaced: string[] } {
   // A reader's comment keeps the annotations it overlaps. Highlights cannot nest, so an
   // overlapping comment gets only its reference.
@@ -383,7 +383,9 @@ export function annotate(
       ? insertBlock(doc, findBlockEnd(doc, at.to), ref)
       : doc.slice(0, offset) + ref + doc.slice(offset);
   const plain = buildFootnote(id, label, subject, answer);
-  const definition = options.comment ? (setNoteMeta(plain, id, { comment: true }) ?? plain) : plain;
+  const definition = options.comment
+    ? (setNoteMeta(plain, id, { comment: true, ...(options.images?.length ? { images: options.images } : {}) }) ?? plain)
+    : plain;
   const existing = comments.replace(/\s+$/, "");
   return {
     doc: withRef,
@@ -677,6 +679,8 @@ export interface NoteMeta {
   sent?: boolean;
   /** An unsent comment the reader held back from their next message. */
   excluded?: boolean;
+  /** Images the reader pasted into their comment, by stored id. */
+  images?: string[];
 }
 
 export interface NoteAnchor {
@@ -724,6 +728,10 @@ function splitMeta(firstLine: string): { rest: string; meta: NoteMeta } {
     if (parsed.comment === true) meta.comment = true;
     if (parsed.sent === true) meta.sent = true;
     if (parsed.excluded === true) meta.excluded = true;
+    if (Array.isArray(parsed.images)) {
+      const images = parsed.images.filter((id): id is string => typeof id === "string" && id !== "");
+      if (images.length) meta.images = images;
+    }
   } catch {
     // Unreadable metadata is ignored, not shown.
   }
@@ -740,7 +748,10 @@ function encodeMeta(meta: NoteMeta): string {
   if (meta.comment) clean.comment = true;
   if (meta.sent) clean.sent = true;
   if (meta.excluded) clean.excluded = true;
-  if (!clean.bookmark && !clean.memo && !clean.anchor && !clean.comment && !clean.sent && !clean.excluded) return "";
+  if (meta.images?.length) clean.images = meta.images;
+  if (!clean.bookmark && !clean.memo && !clean.anchor && !clean.comment && !clean.sent && !clean.excluded && !clean.images) {
+    return "";
+  }
   // Escape characters that could end the HTML comment early.
   const json = JSON.stringify(clean).replace(/>/g, "\\u003e").replace(/-/g, "\\u002d");
   return ` <!-- doc-ask ${json} -->`;

@@ -9,8 +9,9 @@ import {
   splitFollowUps,
   splitTitle,
 } from "../../../shared/markdown";
+import { imageSaveRpc } from "../../../shared/images";
 import { webNotesReadRpc, webNotesWriteRpc } from "../../../shared/web";
-import type { Message, PageSelection } from "../messages";
+import type { Message, PageSelection, PastedImage } from "../messages";
 import { type Daemon, message as describe } from "./daemon";
 
 /**
@@ -109,21 +110,34 @@ class PageNotes {
    * The reader's notes that go out with the next question, as the plugin's instructions go with
    * the next message: not sent yet and not held back.
    */
-  private outgoingNotes(): { labels: string[]; readerNotes: { quote: string; comment: string }[] } {
+  private outgoingNotes(): { labels: string[]; readerNotes: { quote: string; comment: string; images?: string[] }[] } {
     const notes = this.notes().filter((n) => n.meta.comment && n.meta.anchor && !n.meta.sent && !n.meta.excluded);
     return {
       labels: notes.map((n) => n.label),
-      readerNotes: notes.map((n) => ({ quote: n.meta.anchor?.quote ?? "", comment: commentText(n) })),
+      // A note's images go out with it.
+      readerNotes: notes.map((n) => ({
+        quote: n.meta.anchor?.quote ?? "",
+        comment: commentText(n),
+        ...(n.meta.images?.length ? { images: n.meta.images } : {}),
+      })),
     };
   }
 
+  /** Stores pasted images on the daemon; their ids go with the request or the note. */
+  private storeImages(images: PastedImage[] | undefined): Promise<string[]> {
+    return Promise.all(
+      (images ?? []).map((image) => this.host.daemon.call<{ id: string }>(imageSaveRpc, image).then(({ id }) => id)),
+    );
+  }
+
   /** Explains or answers a question about a selection on the page, adding a footnote. */
-  async askPage(selection: PageSelection, mode: AskMode, question?: string): Promise<void> {
+  async askPage(selection: PageSelection, mode: AskMode, question?: string, pasted?: PastedImage[]): Promise<void> {
     const label = MODE_LABEL[mode];
     const subject = mode === "question" && question ? question : selection.selected;
     const range = { from: selection.from, to: selection.to };
     await this.run(`${label}: ${subject}`, undefined, async (workspaceId, requestId) => {
       const outgoing = this.outgoingNotes();
+      const images = await this.storeImages(pasted);
       const { answer } = await this.explain({
         workspaceId,
         path: `web:${this.url}`,
@@ -134,6 +148,7 @@ class PageNotes {
         requestId,
         elements: selection.elements,
         ...(outgoing.readerNotes.length ? { readerNotes: outgoing.readerNotes } : {}),
+        ...(images.length ? { images } : {}),
       });
       let id = "";
       let replaced = 0;
@@ -148,14 +163,21 @@ class PageNotes {
   }
 
   /** The reader's own note on a passage; nothing goes to the AI. Returns an error, or null. */
-  async addComment(selection: PageSelection, comment: string, excluded = false): Promise<string | null> {
+  async addComment(
+    selection: PageSelection,
+    comment: string,
+    excluded = false,
+    pasted?: PastedImage[],
+  ): Promise<string | null> {
     const range = { from: selection.from, to: selection.to };
     try {
+      const images = await this.storeImages(pasted);
       return await this.update(
         (latest) =>
           annotateChat(latest, selection.pageText, PAGE_KEY, range, "주석", selection.selected, comment, {
             comment: true,
             excluded,
+            images,
           }).comments,
         "",
       );
@@ -165,13 +187,21 @@ class PageNotes {
   }
 
   /** A follow-up on a footnote shown in the side panel; the answer joins that footnote. */
-  async askNote(labelOfNote: string, selected: string, mode: AskMode, question?: string, whole = false): Promise<void> {
+  async askNote(
+    labelOfNote: string,
+    selected: string,
+    mode: AskMode,
+    question?: string,
+    whole = false,
+    pasted?: PastedImage[],
+  ): Promise<void> {
     const label = MODE_LABEL[mode];
     const subject = mode === "question" && question ? question : selected;
     const footnote = this.notes().find((n) => n.label === labelOfNote);
     const context = footnote?.content;
     await this.run(`${label}: ${subject}`, labelOfNote, async (workspaceId, requestId) => {
       const outgoing = this.outgoingNotes();
+      const images = await this.storeImages(pasted);
       const { answer } = await this.explain({
         workspaceId,
         path: `web:${this.url}`,
@@ -183,6 +213,7 @@ class PageNotes {
         passage: footnote?.passage,
         requestId,
         ...(outgoing.readerNotes.length ? { readerNotes: outgoing.readerNotes } : {}),
+        ...(images.length ? { images } : {}),
       });
       const failure = await this.update((latest) => {
         const appended = appendToFootnote(latest, labelOfNote, label, subject, answer, whole ? undefined : selected);

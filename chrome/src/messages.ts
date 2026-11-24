@@ -1,9 +1,10 @@
 import type { AskMode } from "../../shared/explain";
+import type { PastedImage } from "../../shared/image-limits";
 import type { Footnote } from "../../shared/markdown";
 import type { PermissionPrompt } from "../../shared/permission";
 import type { UrlRule } from "./background/resolve";
 
-export type { UrlRule };
+export type { PastedImage, UrlRule };
 
 /** The workspace setting that picks one per page. */
 export const AUTO = "auto";
@@ -48,9 +49,9 @@ export interface Message {
 /** Content script → background. */
 export type ContentRequest =
   | { type: "page.open"; url: string }
-  | { type: "ask"; selection: PageSelection; mode: AskMode; question?: string }
+  | { type: "ask"; selection: PageSelection; mode: AskMode; question?: string; images?: PastedImage[] }
   /** `excluded`: the note is held back from the next question on the page. */
-  | { type: "comment"; selection: PageSelection; comment: string; excluded: boolean }
+  | { type: "comment"; selection: PageSelection; comment: string; excluded: boolean; images?: PastedImage[] }
   | { type: "note.open"; url: string; label: string }
   | { type: "note.exclude"; url: string; label: string };
 
@@ -100,7 +101,15 @@ export type PanelRequest =
   | { type: "rules.save"; rules: UrlRule[] }
   | { type: "reset" }
   | { type: "note.open"; label: string }
-  | { type: "note.ask"; label: string; selected: string; mode: AskMode; question?: string; whole?: boolean }
+  | {
+      type: "note.ask";
+      label: string;
+      selected: string;
+      mode: AskMode;
+      question?: string;
+      whole?: boolean;
+      images?: PastedImage[];
+    }
   | { type: "note.delete"; label: string }
   | { type: "note.exclude"; label: string }
   | { type: "message.close" }

@@ -18,8 +18,9 @@ export async function runDeciding(
   prompt: string,
   timeoutMs: number,
   decide: Decide,
+  images?: { data: string; mimeType: string }[],
 ): Promise<RunResult> {
-  let result = await agent.run(prompt, { timeoutMs });
+  let result = await agent.run(prompt, images?.length ? { timeoutMs, images } : { timeoutMs });
   for (let round = 0; result.status === "permission" && round < MAX_PERMISSION_ROUNDS; round++) {
     await agent.refresh();
     const pending = agent.pendingPermissions ?? [];

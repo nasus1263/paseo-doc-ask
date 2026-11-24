@@ -100,6 +100,8 @@ interface AskRequest {
   anchor: Anchor;
   mode: AskMode;
   question?: string;
+  /** Images pasted with the request, by stored id. */
+  images?: string[];
 }
 
 
@@ -216,7 +218,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
   );
 
   const ask = useCallback(
-    async ({ anchor, mode, question }: AskRequest) => {
+    async ({ anchor, mode, question, images }: AskRequest) => {
       // Requests run together; the side panel shows the newest, older ones report by toast.
       const request = ++latestRequest.current;
       const label = MODE_LABEL[mode];
@@ -250,6 +252,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
           context: note === undefined ? undefined : notesRef.current.find((n) => n.label === note)?.content,
           passage: note === undefined ? undefined : notesRef.current.find((n) => n.label === note)?.passage,
           requestId,
+          ...(images?.length ? { images } : {}),
         }));
       } catch (cause) {
         report({ kind: "failed", title, status: `요청 실패: ${messageOf(cause)}`, answer: null, note });
@@ -325,7 +328,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
    * existing footnotes are kept. Resolves true when saved; failures show as toasts.
    */
   const addComment = useCallback(
-    async (anchor: Anchor, comment: string): Promise<boolean> => {
+    async (anchor: Anchor, comment: string, images: string[] = []): Promise<boolean> => {
       try {
         const [latest, latestComments] = await Promise.all([file.readText(), loadComments()]);
         const at =
@@ -338,7 +341,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
           toast.error("선택한 부분을 원문에서 찾지 못했습니다.");
           return false;
         }
-        const annotated = annotate(latest, latestComments, at, "주석", anchor.text, comment, { comment: true });
+        const annotated = annotate(latest, latestComments, at, "주석", anchor.text, comment, { comment: true, images });
         const failure = await saveAnnotated(latest, latestComments, annotated);
         if (failure) {
           toast.error(failure);
@@ -483,9 +486,9 @@ function DocAskViewer(props: PluginFilePanelProps) {
 
   /** 설명 or 질문 on a selection; `text` typed in the selection box is the request or question. */
   const onAction = useCallback(
-    (anchor: Anchor, mode: AskMode, text?: string) => {
+    (anchor: Anchor, mode: AskMode, text?: string, images?: string[]) => {
       if (mode === "question" && !text) setQuestionAnchor(anchor);
-      else void ask({ anchor, mode, question: text });
+      else void ask({ anchor, mode, question: text, images });
     },
     [ask],
   );
@@ -565,8 +568,8 @@ function DocAskViewer(props: PluginFilePanelProps) {
   // What the side panel shows and does for this document. Actions stay stable and call the latest.
   const actionsRef = useRef<NotesActions | null>(null);
   actionsRef.current = {
-    ask: (selection, mode, question) =>
-      onAction({ view: "note", text: selection.text, label: selection.label, whole: selection.whole }, mode, question),
+    ask: (selection, mode, question, images) =>
+      onAction({ view: "note", text: selection.text, label: selection.label, whole: selection.whole }, mode, question, images),
     toggleBookmark: (label) => void updateMeta(label, toggledBookmark),
     editMemo: setMemoLabel,
     deleteNote: setDeleteLabel,
@@ -575,7 +578,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
   };
   const actions = useMemo<NotesActions>(
     () => ({
-      ask: (selection, mode, question) => actionsRef.current?.ask(selection, mode, question),
+      ask: (selection, mode, question, images) => actionsRef.current?.ask(selection, mode, question, images),
       toggleBookmark: (label) => actionsRef.current?.toggleBookmark(label),
       editMemo: (label) => actionsRef.current?.editMemo(label),
       deleteNote: (label) => actionsRef.current?.deleteNote(label),
@@ -743,8 +746,8 @@ interface PreviewProps {
   onOpenNote: (number: number) => void;
   /** Receives the preview's reveal function while it is mounted. */
   revealRef: MutableRefObject<((number: number) => Promise<boolean>) | null>;
-  onAction: (anchor: Anchor, mode: AskMode, text?: string) => void;
-  onComment: (anchor: Anchor, comment: string) => Promise<boolean>;
+  onAction: (anchor: Anchor, mode: AskMode, text?: string, images?: string[]) => void;
+  onComment: (anchor: Anchor, comment: string, images: string[]) => Promise<boolean>;
   search: SearchRequest;
   onSearchCount: (count: number) => void;
 }
@@ -772,7 +775,7 @@ function PreviewView({
   const content = useRef<View>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const tempTarget = useMemo(() => ({ file: `doc:${documentPath}`, scope: "" }), [documentPath]);
-  const { draft, close, focused, typed } = useSelectionDraft(content, tempTarget);
+  const { draft, close, focused, typed, attached } = useSelectionDraft(content, tempTarget);
   const decorations = useRef<ReturnType<typeof decoratePreview> | null>(null);
   const onHoverRef = useRef(onHover);
   onHoverRef.current = onHover;
@@ -833,17 +836,18 @@ function PreviewView({
               draft={draft}
               focused={focused}
               typed={typed}
+              attached={attached}
               theme={theme}
               containerWidth={size.width}
               containerHeight={size.height}
               onClose={close}
-              onComment={async (comment) => {
+              onComment={async (comment, { images }) => {
                 const picked = anchor();
-                return picked ? onComment(picked, comment) : false;
+                return picked ? onComment(picked, comment, images) : false;
               }}
-              onAsk={(mode, typed) => {
+              onAsk={(mode, typed, images) => {
                 const picked = anchor();
-                if (picked) onAction(picked, mode, typed);
+                if (picked) onAction(picked, mode, typed, images);
               }}
             />
           ) : null}
@@ -1387,7 +1391,7 @@ export function NoteDetail({
   theme: Theme;
   /** The footnote the message is about, with its current content, if any. */
   note: Footnote | undefined;
-  onAsk: (selection: NoteSelection, mode: AskMode, question?: string) => void;
+  onAsk: (selection: NoteSelection, mode: AskMode, question?: string, images?: string[]) => void;
   onToggleBookmark: (label: string) => void;
   /** Present for an agent conversation, whose unsent instructions can be held back. */
   onToggleExcluded?: (label: string) => void;
@@ -1417,6 +1421,7 @@ export function NoteDetail({
     settleClose,
     focused,
     typed,
+    attached,
   } = useSelectionDraft(content, undefined, true);
   // Only a footnote can be asked about; a request's status text is not.
   useEffect(() => {
@@ -1660,13 +1665,14 @@ export function NoteDetail({
               draft={selection}
               focused={focused}
               typed={typed}
+              attached={attached}
               theme={theme}
               containerWidth={elementSize(content.current).width}
               containerHeight={elementSize(content.current).height}
               onClose={closeSelection}
               closing={closing}
               onSettleClose={settleClose}
-              onAsk={(mode, text) => onAsk({ text: selection.text, label: note.label }, mode, text)}
+              onAsk={(mode, text, images) => onAsk({ text: selection.text, label: note.label }, mode, text, images)}
             />
           ) : null}
           {hover && showsNote && hoveredUnits.length > 0 ? (

@@ -4,6 +4,7 @@ import { readChatNotes, writeChatNotes } from "./server/chat-notes";
 import { readComments, writeComments } from "./server/comments";
 import { commitFootnotes } from "./server/commit";
 import { createExplain, resetContext } from "./server/explainer";
+import { loadImage, saveImage } from "./server/image-store";
 import { readImage } from "./server/images";
 import { resolveLinks } from "./server/links";
 import { permissionPrompts } from "./server/prompts";
@@ -25,6 +26,7 @@ import { resolveLinksRpc } from "./shared/links";
 import { chatNotesReadRpc, chatNotesWriteRpc, chatSettings } from "./shared/chat";
 import { permissionPromptsStream, permissionRespondRpc } from "./shared/permission";
 import { tempNotesReadRpc, tempNotesWriteRpc } from "./shared/temp-notes";
+import { imageLoadRpc, imageSaveRpc } from "./shared/images";
 import { imageReadRpc } from "./shared/visuals";
 import { webNotesReadRpc, webNotesWriteRpc, webWorkspaceRpc } from "./shared/web";
 
@@ -68,6 +70,8 @@ export default function contribute(server: PluginServerContext) {
   server.handle(chatNotesReadRpc, readChatNotes);
   server.handle(chatNotesWriteRpc, writeChatNotes);
   server.handle(imageReadRpc, readImage);
+  server.handle(imageSaveRpc, saveImage);
+  server.handle(imageLoadRpc, loadImage);
   server.handle(tempNotesReadRpc, readTempNotes);
   server.handle(tempNotesWriteRpc, writeTempNotes);
   server.handle(webNotesReadRpc, readWebNotes);

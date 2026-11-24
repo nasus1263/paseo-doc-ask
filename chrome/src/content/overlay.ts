@@ -1,4 +1,5 @@
-import type { AskMode } from "../messages";
+import type { AskMode, PastedImage } from "../messages";
+import { type Attached, pastedFiles, readPasted } from "../pasted-images";
 import { attachTextareaKeys } from "../textarea-keys";
 import { UI_HOST_ID } from "./page-text";
 
@@ -7,8 +8,10 @@ import { UI_HOST_ID } from "./page-text";
  * a footnote. Both live in a closed shadow root so the page's styles do not reach them.
  */
 
-/** `excluded`: the note is held back from the next question on the page. */
-export type BoxAction = { kind: "ask"; mode: AskMode; text: string } | { kind: "comment"; text: string; excluded: boolean };
+/** `excluded`: the note is held back from the next question on the page. `images`: pasted ones. */
+export type BoxAction =
+  | { kind: "ask"; mode: AskMode; text: string; images: PastedImage[] }
+  | { kind: "comment"; text: string; excluded: boolean; images: PastedImage[] };
 
 const ICONS = {
   send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
@@ -17,6 +20,7 @@ const ICONS = {
   visual: '<rect x="3" y="3" width="7" height="7" rx="1"/><circle cx="17.5" cy="6.5" r="3.5"/><path d="M6.5 14 3 21h7z"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   question: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
   comment: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  remove: '<path d="M18 6 6 18M6 6l12 12"/>',
 };
 
 const STYLE = `
@@ -41,6 +45,14 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .tip .more { color: #4c8bf5; font-size: 12px; margin-top: 4px; }
 button.on { color: #2f6fe0; }
 .tip .next { display: flex; align-items: center; gap: 4px; margin: -4px 0 4px -4px; color: #57606a; font-size: 12px; }
+.images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.images:empty { display: none; }
+.thumb { position: relative; width: 56px; height: 56px; border: 1px solid #d0d7de; border-radius: 6px; overflow: hidden; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 9px;
+  background: rgba(0,0,0,.6); color: #fff; }
+.thumb button:hover { background: rgba(0,0,0,.8); color: #fff; }
+.thumb svg { width: 12px; height: 12px; }
 @media (prefers-color-scheme: dark) {
   .box, .tip { background: #1f2329; color: #e6edf3; border-color: #3d444d; }
   textarea { background: #0d1117; border-color: #3d444d; }
@@ -92,7 +104,8 @@ export class Overlay {
     this.boxOptions = options;
     const box = document.createElement("div");
     box.className = "box";
-    box.innerHTML = `<textarea rows="1" placeholder="내용 입력 · Enter 질문(비우면 설명) · Ctrl+Enter 주석"></textarea>
+    box.innerHTML = `<textarea rows="1" placeholder="내용 입력 · Enter 질문(비우면 설명) · Ctrl+Enter 주석 · 이미지 붙여넣기"></textarea>
+      <div class="images"></div>
       <div class="row"><span class="status"></span>
         ${button("term", "설명 (빈 칸에서 Enter)")}${button("visual", "시각화")}${button("question", "질문 (Enter)")}${button("send", "")}${button("comment", "주석 (Ctrl+Enter)")}
       </div><div class="grip" title="크기 조절"></div>`;
@@ -127,8 +140,63 @@ export class Overlay {
       toggle.classList.toggle("on", !excluded);
     };
     showToggle();
-    const comment = () => void run({ kind: "comment", text: input.value.trim(), excluded });
+    // Pasted images, shown under the text as thumbnails with a button that removes each.
+    const strip = box.querySelector(".images") as HTMLDivElement;
+    let attached: Attached[] = [];
+    let reading = 0;
+    const showImages = () => {
+      strip.replaceChildren(
+        ...attached.map((entry, index) => {
+          const thumb = document.createElement("div");
+          thumb.className = "thumb";
+          const image = document.createElement("img");
+          image.src = entry.url;
+          image.alt = `첨부 이미지 ${index + 1}`;
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.title = "이미지 삭제";
+          remove.innerHTML = `<svg viewBox="0 0 24 24">${ICONS.remove}</svg>`;
+          remove.addEventListener("mousedown", (event) => event.preventDefault());
+          remove.addEventListener("click", () => {
+            attached = attached.filter((other) => other !== entry);
+            showImages();
+            input.focus();
+          });
+          thumb.append(image, remove);
+          return thumb;
+        }),
+      );
+      this.place();
+    };
+    input.addEventListener("paste", (event) => {
+      const files = pastedFiles(event);
+      if (files.length === 0) return;
+      // The page must not take the image too.
+      event.preventDefault();
+      event.stopPropagation();
+      status.textContent = "";
+      for (const file of files) {
+        // Images still being read count toward the limit too.
+        const count = attached.length + reading;
+        reading++;
+        void readPasted(file, count).then((result) => {
+          reading--;
+          if (!this.box || this.box !== box) return;
+          if (typeof result === "string") status.textContent = result;
+          else {
+            attached = [...attached, result];
+            showImages();
+          }
+        });
+      }
+    });
+    const images = () => attached.map((entry) => entry.image);
+    const comment = () => void run({ kind: "comment", text: input.value.trim(), excluded, images: images() });
     const run = async (action: BoxAction) => {
+      if (reading > 0) {
+        status.textContent = "이미지를 읽는 중입니다. 잠시 후 다시 보내세요.";
+        return;
+      }
       status.textContent = "";
       const error = await options.onAction(action);
       if (error) status.textContent = error;
@@ -140,7 +208,7 @@ export class Overlay {
         input.focus();
         return;
       }
-      void run({ kind: "ask", mode, text });
+      void run({ kind: "ask", mode, text, images: images() });
     };
     input.addEventListener("input", resize);
     const grip = box.querySelector(".grip") as HTMLDivElement;

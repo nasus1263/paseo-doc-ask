@@ -166,7 +166,13 @@ function openBox(): void {
     },
     onAction: async (action) => {
       if (action.kind === "ask") {
-        void send({ type: "ask", selection, mode: action.mode, ...(action.text ? { question: action.text } : {}) });
+        void send({
+          type: "ask",
+          selection,
+          mode: action.mode,
+          ...(action.text ? { question: action.text } : {}),
+          ...(action.images.length ? { images: action.images } : {}),
+        });
         overlay.closeBox();
         getSelection()?.removeAllRanges();
         return null;
@@ -176,6 +182,7 @@ function openBox(): void {
         selection,
         comment: action.text,
         excluded: action.excluded,
+        ...(action.images.length ? { images: action.images } : {}),
       });
       if (error) return error;
       overlay.closeBox();

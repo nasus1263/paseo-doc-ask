@@ -60,7 +60,7 @@ function CardNotes({ card, agentId, theme }: { card: unknown; agentId: string; t
   const marks = useMemo(() => chatMarks(source, key, notes).marks, [key, notes, source]);
   const container = useMemo(() => ({ current: card as View }), [card]);
   const tempTarget = useMemo(() => ({ file: `agent:${agentId}`, scope: key }), [agentId, key]);
-  const { draft, close, focused, typed } = useSelectionDraft(container, tempTarget);
+  const { draft, close, focused, typed, attached } = useSelectionDraft(container, tempTarget);
   const [question, setQuestion] = useState<MessageSelection | null>(null);
 
   // Footnote tooltip; it stays open briefly after the pointer leaves the passage so the pointer
@@ -140,15 +140,16 @@ function CardNotes({ card, agentId, theme }: { card: unknown; agentId: string; t
             draft={draft}
             focused={focused}
             typed={typed}
+            attached={attached}
             theme={theme}
             containerWidth={box.width}
             containerHeight={box.height}
             onClose={close}
-            onAsk={(mode, text) => {
+            onAsk={(mode, text, images) => {
               const selection = picked();
               if (!selection) return;
               if (mode === "question" && !text) setQuestion(selection);
-              else void controller.askMessage(selection, mode, text);
+              else void controller.askMessage(selection, mode, text, images);
             }}
           />
         ) : null}
