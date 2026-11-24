@@ -139,7 +139,10 @@ export function useSelectionDraft(
   const request = useCallback(
     (next: SelectionDraft | null, submitted = false) => {
       if (pending.current) return;
-      if (confirmClose && !submitted && open.current && (typed.current.trim() || attached.current.length)) {
+      const current = open.current;
+      // An instruction reopened for editing and left as it was closes without asking.
+      const untouched = current?.editLabel !== undefined && typed.current === (current.initial ?? "");
+      if (confirmClose && !submitted && current && !untouched && (typed.current.trim() || attached.current.length)) {
         pending.current = { next };
         setClosing(true);
         return;

@@ -36,6 +36,15 @@ export interface NotesActions {
   toggleBookmark(label: string): void;
   /** Holds an unsent instruction back from the next message, or lets it go again. Chat only. */
   toggleExcluded?(label: string): void;
+  /**
+   * Adds the reader's instruction on a passage of a footnote. Chat only. Returns an error
+   * message, or null when saved.
+   */
+  addComment?(selection: NoteSelection, comment: string, options: { excluded: boolean; images: string[] }): Promise<string | null>;
+  /** Rewrites instruction `label`; it counts as unsent again. Chat only. */
+  editComment?(label: string, comment: string, options: { excluded: boolean; images: string[] }): Promise<string | null>;
+  /** The words of instruction `label`, to edit. Chat only. */
+  commentText?(label: string): string;
   editMemo(label: string): void;
   /** Asks for confirmation, then removes the footnote with its highlight and references. */
   deleteNote(label: string): void;

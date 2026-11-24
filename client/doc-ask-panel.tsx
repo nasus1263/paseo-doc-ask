@@ -1370,6 +1370,17 @@ function modalStyles(theme: Theme) {
   };
 }
 
+/** Mark numbers of instructions in the side panel start here, past any follow-up's index. */
+const INSTRUCTION_MARK_BASE = 100000;
+
+/** The reader's instructions on passages of one AI footnote, and how to add or edit one. */
+export interface FootnoteInstructions {
+  notes: Footnote[];
+  add: NonNullable<NotesActions["addComment"]>;
+  edit: NonNullable<NotesActions["editComment"]>;
+  text: NonNullable<NotesActions["commentText"]>;
+}
+
 /**
  * The open footnote, or a request's status and answer, as the side "주석" panel shows it.
  * Selecting text in a shown footnote offers 설명/질문, and the field below it asks about the whole
@@ -1386,11 +1397,17 @@ export function NoteDetail({
   onDelete,
   imageBases,
   focusRequest,
+  instructions,
 }: {
   message: Message;
   theme: Theme;
   /** The footnote the message is about, with its current content, if any. */
   note: Footnote | undefined;
+  /**
+   * For an AI footnote in an agent conversation: the reader's instructions on its passages,
+   * painted pink, and how to add or edit one.
+   */
+  instructions?: FootnoteInstructions;
   onAsk: (selection: NoteSelection, mode: AskMode, question?: string, images?: string[]) => void;
   onToggleBookmark: (label: string) => void;
   /** Present for an agent conversation, whose unsent instructions can be held back. */
@@ -1422,6 +1439,7 @@ export function NoteDetail({
     focused,
     typed,
     attached,
+    open: openSelection,
   } = useSelectionDraft(content, undefined, true);
   // Only a footnote can be asked about; a request's status text is not.
   useEffect(() => {
@@ -1467,8 +1485,41 @@ export function NoteDetail({
     setFlashedUnit(index);
     flashTimer.current = setTimeout(() => setFlashedUnit(null), 1400);
   }, []);
+  // The reader's instructions on passages of this footnote, painted pink after the follow-up
+  // links; clicking one opens it for editing.
+  const ownInstructions = useMemo(() => (showsNote ? (instructions?.notes ?? []) : []), [showsNote, instructions?.notes]);
+  const marks = useMemo(
+    () => [
+      ...linked.marks,
+      ...ownInstructions.map((n, i) => ({ text: n.meta.footnote?.quote ?? "", number: INSTRUCTION_MARK_BASE + i, comment: true })),
+    ],
+    [linked.marks, ownInstructions],
+  );
+  const editInstructionRef = useRef<(index: number, point?: { x: number; y: number }) => void>(() => {});
+  editInstructionRef.current = (index, point) => {
+    const target = ownInstructions[index];
+    const picked = target ? decorations.current?.selectionOf(INSTRUCTION_MARK_BASE + index, point) : null;
+    if (!target || !picked || !instructions) return;
+    setHover(null);
+    openSelection({
+      ...picked,
+      initial: instructions.text(target.label),
+      editLabel: target.label,
+      excluded: target.meta.excluded ?? false,
+      images: target.meta.images,
+    });
+  };
   useEffect(() => {
-    decorations.current = decoratePreview(content.current, content.current, onHover, (number) => showUnit(number), false);
+    decorations.current = decoratePreview(
+      content.current,
+      content.current,
+      onHover,
+      (number, point) => {
+        if (number >= INSTRUCTION_MARK_BASE) editInstructionRef.current(number - INSTRUCTION_MARK_BASE, point);
+        else showUnit(number);
+      },
+      false,
+    );
     return () => {
       decorations.current?.dispose();
       decorations.current = null;
@@ -1477,15 +1528,17 @@ export function NoteDetail({
     };
   }, [onHover, showUnit]);
   useEffect(() => {
-    decorations.current?.setMarks(linked.marks);
-  }, [linked.marks]);
+    decorations.current?.setMarks(marks);
+  }, [marks]);
   const showPassage = (index: number) => {
     const link = linked.links.get(index);
     if (link) void decorations.current?.reveal(link.shown);
   };
-  // The tooltip shows every follow-up on the hovered passage.
+  // The tooltip shows every follow-up on the hovered passage, or the hovered instruction.
+  const hoveredInstruction =
+    hover && hover.number >= INSTRUCTION_MARK_BASE ? ownInstructions[hover.number - INSTRUCTION_MARK_BASE] : undefined;
   const hoveredUnits =
-    hover && showsNote
+    hover && showsNote && !hoveredInstruction
       ? units.filter((_, i) => i === hover.number || linked.links.get(i)?.shown === hover.number)
       : [];
 
@@ -1673,6 +1726,33 @@ export function NoteDetail({
               closing={closing}
               onSettleClose={settleClose}
               onAsk={(mode, text, images) => onAsk({ text: selection.text, label: note.label }, mode, text, images)}
+              {...(instructions
+                ? {
+                    commentLabel: "지시",
+                    nextMessageToggle: true,
+                    onComment: async (comment: string, options: { excluded: boolean; images: string[] }) => {
+                      const editing = selection.editLabel;
+                      const failure = editing
+                        ? await instructions.edit(editing, comment, options)
+                        : await instructions.add({ text: selection.text, label: note.label }, comment, options);
+                      if (failure) toast.error(failure);
+                      else toast.show(editing ? "지시를 고쳤습니다." : "지시를 달았습니다.", { variant: "success" });
+                      return failure === null;
+                    },
+                  }
+                : {})}
+            />
+          ) : null}
+          {hoveredInstruction && hover ? (
+            <FootnoteTooltip
+              hover={hover}
+              note={hoveredInstruction}
+              theme={theme}
+              onOpen={() => editInstructionRef.current(hover.number - INSTRUCTION_MARK_BASE)}
+              onHoverChange={(over) => {
+                overTip.current = over;
+                if (!over) onHover(null);
+              }}
             />
           ) : null}
           {hover && showsNote && hoveredUnits.length > 0 ? (

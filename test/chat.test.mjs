@@ -9,6 +9,7 @@ import {
   chatMarks,
   chatNotes,
   chipLeftWithMessage,
+  commentOnFootnote,
   copyComments,
   directivesAttachment,
   messageKey,
@@ -169,6 +170,26 @@ test("chipLeftWithMessage tells a send from a removal by the composer text", () 
   assert.equal(chipLeftWithMessage("질문", "질문"), false);
   assert.equal(chipLeftWithMessage("", ""), null);
   assert.equal(chipLeftWithMessage("  ", ""), null);
+});
+
+test("an instruction on a footnote's passage goes out with its answer, quoting both passages", () => {
+  const text = "멱등성은 중요하다.";
+  const explained = annotateChat("", text, "m", { from: 0, to: 3 }, "설명", "멱등성", "같은 요청을 여러 번 보내도 결과가 같다.");
+  const result = commentOnFootnote(explained.comments, explained.id, "여러 번 보내도", "예시로", { excluded: false });
+  const note = chatNotes(result.comments).find((n) => n.label === result.id);
+  assert.equal(note.meta.comment, true);
+  assert.deepEqual(note.meta.footnote, { label: explained.id, title: "설명: 멱등성", quote: "여러 번 보내도" });
+  assert.deepEqual(note.meta.anchor, chatNotes(explained.comments)[0].meta.anchor);
+
+  const pending = unsentComments(chatNotes(result.comments), new Map([["m", { text, turnsAgo: 1 }]]));
+  assert.deepEqual(pending.labels, [result.id]);
+  assert.equal(pending.block, "### 직전 답변\n\n> 멱등성\n>\n> 각주(설명: 멱등성) 중:\n> > 여러 번 보내도\n\n예시로");
+  assert.deepEqual(pending.items, [{ quote: "여러 번 보내도", comment: "예시로", turnsAgo: 1 }]);
+  // Painted in the side panel, not on the answer: the answer keeps only the explanation.
+  assert.equal(chatMarks(text, "m", chatNotes(result.comments)).marks.filter((mark) => mark.comment).length, 0);
+  // Only explanations take instructions on their passages.
+  assert.equal(commentOnFootnote(result.comments, result.id, "예시", "x"), null);
+  assert.equal(commentOnFootnote(result.comments, "99", "예시", "x"), null);
 });
 
 test("unsentComments sends comments on answers of unknown age first", () => {

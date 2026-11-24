@@ -12,6 +12,7 @@ import {
   COMMENT_CLOSE,
   COMMENT_OPEN,
   type Footnote,
+  type FootnotePassage,
   MARK_CLOSE,
   MARK_OPEN,
   type Mark,
@@ -68,7 +69,7 @@ export const directivesSource = defineAttachmentSource({
 });
 
 const DIRECTIVES_HEADER =
-  "[이전 답변에 대한 사용자 지시] 각 소제목은 그 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 각 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다.";
+  "[이전 답변에 대한 사용자 지시] 각 소제목은 그 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 각 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다. 인용 안에 \"각주(…) 중:\"과 이중 인용(> >)이 있으면, 그 지시는 답변 구절 자체가 아니라 사용자가 그 구절에 대해 따로 받은 AI 해설(각주)의 그 부분에 대한 것이다.";
 
 /** The attachment carrying `pending` instructions; its id changes whenever what goes out does. */
 export function directivesAttachment(pending: { block: string; items: readonly unknown[] }): PluginAttachmentItem {
@@ -171,7 +172,8 @@ export function chatMarks(text: string, key: string, notes: Footnote[]): { body:
   if (!notes.some((note) => note.meta.anchor?.message === key)) return { body: text, marks: NO_MARKS };
   const placed = placedNotes(text, key, notes);
   const explained = placed.filter(({ note }) => !note.meta.comment);
-  const instructed = placed.filter(({ note }) => note.meta.comment);
+  // An instruction on a footnote's passage is painted in the side panel, not on the answer.
+  const instructed = placed.filter(({ note }) => note.meta.comment && !note.meta.footnote);
   const highlighted = firstOfOverlaps(explained);
   const shownInstructions = firstOfOverlaps(instructed);
 
@@ -225,22 +227,71 @@ export function copyComments(text: string, key: string, notes: Footnote[]): stri
   return quoteComments(
     placedNotes(text, key, notes)
       .filter(({ note }) => note.meta.comment)
-      .map(({ note, range }) => ({ quote: text.slice(range.from, range.to), comment: commentOf(note) })),
+      .map(({ note, range }) => ({
+        quote: text.slice(range.from, range.to),
+        comment: commentOf(note),
+        footnote: note.meta.footnote,
+      })),
   );
 }
 
-/** Each passage quoted, followed by its comment. */
-function quoteComments(entries: { quote: string; comment: string }[]): string {
+interface QuotedComment {
+  quote: string;
+  comment: string;
+  /** Set when the comment is on a passage of the footnote on `quote`, not on `quote` itself. */
+  footnote?: Pick<FootnotePassage, "title" | "quote">;
+}
+
+const quoteLines = (text: string, prefix: string) =>
+  text
+    .split("\n")
+    .map((line) => `${prefix}${line}`)
+    .join("\n");
+
+/**
+ * Each passage quoted, followed by its comment. A comment on a footnote's passage quotes the
+ * answer's passage, then, nested under the footnote's title, the footnote's passage.
+ */
+function quoteComments(entries: QuotedComment[]): string {
   return entries
-    .map(({ quote, comment }) => {
-      const quoted = quote
-        .split("\n")
-        .map((line) => `> ${line}`)
-        .join("\n");
+    .map(({ quote, comment, footnote }) => {
+      const quoted = footnote
+        ? `${quoteLines(quote, "> ")}\n>\n> 각주(${footnote.title}) 중:\n${quoteLines(footnote.quote, "> > ")}`
+        : quoteLines(quote, "> ");
       // An empty comment only points at the passage.
       return comment ? `${quoted}\n\n${comment}` : quoted;
     })
     .join("\n\n");
+}
+
+/**
+ * The reader's instruction on `quote`, a passage of footnote `parentLabel` (an AI explanation
+ * of an answer passage). It hangs on the same answer passage, so it goes out grouped with that
+ * answer, and keeps the footnote's title and the passage in case the footnote changes. Null
+ * when the footnote is gone or carries no anchor.
+ */
+export function commentOnFootnote(
+  comments: string,
+  parentLabel: string,
+  quote: string,
+  comment: string,
+  options: { excluded?: boolean; images?: string[] } = {},
+): { comments: string; id: string } | null {
+  const parent = chatNotes(comments).find((note) => note.label === parentLabel);
+  if (!parent?.meta.anchor || parent.meta.comment) return null;
+  const title = (parent.content.split("\n")[0] ?? "").replace(/\*\*/g, "").trim() || `각주 ${parent.number}`;
+  const id = nextFootnoteLabel(comments);
+  const existing = comments.replace(/\s+$/, "");
+  const definition = buildFootnote(id, "지시", quote, comment);
+  const appended = existing === "" ? `${definition}\n` : `${existing}\n\n${definition}\n`;
+  const meta = {
+    anchor: parent.meta.anchor,
+    comment: true,
+    footnote: { label: parentLabel, title, quote },
+    ...(options.excluded ? { excluded: true } : {}),
+    ...(options.images?.length ? { images: options.images } : {}),
+  };
+  return { comments: setNoteMeta(appended, id, meta) ?? appended, id };
 }
 
 /** A comment's own words: the definition starts with its bold title, such as "지시: …". */
@@ -287,7 +338,12 @@ export function unsentComments(
     return {
       turnsAgo,
       first: Math.min(...group.map((note) => Number(note.label) || 0)),
-      entries: ordered.map((note) => ({ label: note.label, quote: (note.meta.anchor as NoteAnchor).quote, comment: commentOf(note) })),
+      entries: ordered.map((note) => ({
+        label: note.label,
+        quote: (note.meta.anchor as NoteAnchor).quote,
+        comment: commentOf(note),
+        footnote: note.meta.footnote,
+      })),
     };
   });
   // Oldest answer first; one of unknown age lies beyond the turns looked at, so it comes first.
@@ -296,7 +352,11 @@ export function unsentComments(
   return {
     block: answersInOrder.map(({ turnsAgo, entries }) => `### ${answerAge(turnsAgo)}\n\n${quoteComments(entries)}`).join("\n\n"),
     labels: entries.map((entry) => entry.label),
-    items: entries.map(({ quote, comment, turnsAgo }) => ({ quote, comment, ...(turnsAgo !== undefined ? { turnsAgo } : {}) })),
+    items: entries.map(({ quote, comment, footnote, turnsAgo }) => ({
+      quote: footnote?.quote ?? quote,
+      comment,
+      ...(turnsAgo !== undefined ? { turnsAgo } : {}),
+    })),
   };
 }
 

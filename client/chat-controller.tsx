@@ -8,6 +8,7 @@ import {
   chatNotes,
   chatNotesReadRpc,
   chatNotesWriteRpc,
+  commentOnFootnote,
   markSent,
   unsentComments,
 } from "../shared/chat";
@@ -98,6 +99,10 @@ class ChatController {
       },
       toggleBookmark: (label) => void this.changeMeta(label, toggledBookmark),
       toggleExcluded: (label) => void this.changeMeta(label, (meta) => ({ ...meta, excluded: !meta.excluded })),
+      addComment: (selection, comment, { excluded, images }) =>
+        this.addFootnoteComment(selection.label, selection.text, comment, excluded, images),
+      editComment: (label, comment, { excluded, images }) => this.editComment(label, comment, excluded, images),
+      commentText: (label) => this.commentText(label),
       editMemo: (label) => this.set({ dialog: { kind: "memo", label } }),
       deleteNote: (label) => this.set({ dialog: { kind: "delete", label } }),
       openNote: (label) => this.openNote(label),
@@ -324,6 +329,27 @@ class ChatController {
             images,
           }).comments,
         "",
+      );
+    } catch (cause) {
+      return `저장 실패: ${cause instanceof Error ? cause.message : String(cause)}`;
+    }
+  }
+
+  /**
+   * Adds the reader's instruction on `quote`, a passage of footnote `parentLabel` shown in the
+   * side panel. Returns an error message, or null when saved.
+   */
+  async addFootnoteComment(
+    parentLabel: string,
+    quote: string,
+    comment: string,
+    excluded = false,
+    images: string[] = [],
+  ): Promise<string | null> {
+    try {
+      return await this.update(
+        (latest) => commentOnFootnote(latest, parentLabel, quote, comment, { excluded, images })?.comments ?? null,
+        "이 각주를 찾지 못했습니다.",
       );
     } catch (cause) {
       return `저장 실패: ${cause instanceof Error ? cause.message : String(cause)}`;

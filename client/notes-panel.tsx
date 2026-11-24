@@ -3,7 +3,7 @@ import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import { IconButton, type PressState } from "./controls";
-import { NoteDetail, PromptModal } from "./doc-ask-panel";
+import { type FootnoteInstructions, NoteDetail, PromptModal } from "./doc-ask-panel";
 import { openBookmarksPanel } from "./host";
 import { NoteTitle } from "./note-title";
 import { type NotesSnapshot, useNotes } from "./notes-store";
@@ -98,6 +98,20 @@ ${notes?.message?.note ?? ""}`);
     [theme, pad],
   );
 
+  // An AI footnote of an agent conversation takes instructions on its passages.
+  const instructions = useMemo((): FootnoteInstructions | undefined => {
+    const { addComment, editComment, commentText } = notes?.actions ?? {};
+    const label = notes?.message?.note;
+    const opened = label === undefined ? undefined : notes?.notes.find((n) => n.label === label);
+    if (!addComment || !editComment || !commentText || !opened || opened.meta.comment) return undefined;
+    return {
+      notes: notes?.notes.filter((n) => n.meta.footnote?.label === opened.label) ?? [],
+      add: addComment,
+      edit: editComment,
+      text: commentText,
+    };
+  }, [notes]);
+
   if (!notes || notes.workspaceId !== workspaceId) {
     return (
       <View style={styles.screen}>
@@ -150,7 +164,8 @@ ${notes?.message?.note ?? ""}`);
                 {rest.join(" ").trim()}
               </Text>
               <Text style={styles.memo} numberOfLines={1}>
-                “{note.meta.anchor?.quote ?? title.replace(/\*\*/g, "")}”
+                {note.meta.footnote ? `각주(${note.meta.footnote.title}) 중 ` : ""}“
+                {note.meta.footnote?.quote ?? note.meta.anchor?.quote ?? title.replace(/\*\*/g, "")}”
               </Text>
             </>
           ) : (
@@ -244,6 +259,7 @@ ${notes?.message?.note ?? ""}`);
             onDelete={actions.deleteNote}
             imageBases={imageBases}
             focusRequest={focusRequest}
+            instructions={instructions}
           />
         </ScrollView>
       ) : null}

@@ -681,6 +681,17 @@ export interface NoteMeta {
   excluded?: boolean;
   /** Images the reader pasted into their comment, by stored id. */
   images?: string[];
+  /**
+   * For an instruction on a passage of another footnote rather than of the answer: that
+   * footnote's label and title, and the passage. `anchor` is then that footnote's anchor.
+   */
+  footnote?: FootnotePassage;
+}
+
+export interface FootnotePassage {
+  label: string;
+  title: string;
+  quote: string;
 }
 
 export interface NoteAnchor {
@@ -732,6 +743,16 @@ function splitMeta(firstLine: string): { rest: string; meta: NoteMeta } {
       const images = parsed.images.filter((id): id is string => typeof id === "string" && id !== "");
       if (images.length) meta.images = images;
     }
+    const footnote = parsed.footnote as Record<string, unknown> | undefined;
+    if (
+      footnote &&
+      typeof footnote.label === "string" &&
+      typeof footnote.title === "string" &&
+      typeof footnote.quote === "string" &&
+      footnote.quote !== ""
+    ) {
+      meta.footnote = { label: footnote.label, title: footnote.title, quote: footnote.quote };
+    }
   } catch {
     // Unreadable metadata is ignored, not shown.
   }
@@ -749,7 +770,17 @@ function encodeMeta(meta: NoteMeta): string {
   if (meta.sent) clean.sent = true;
   if (meta.excluded) clean.excluded = true;
   if (meta.images?.length) clean.images = meta.images;
-  if (!clean.bookmark && !clean.memo && !clean.anchor && !clean.comment && !clean.sent && !clean.excluded && !clean.images) {
+  if (meta.footnote) clean.footnote = meta.footnote;
+  if (
+    !clean.bookmark &&
+    !clean.memo &&
+    !clean.anchor &&
+    !clean.comment &&
+    !clean.sent &&
+    !clean.excluded &&
+    !clean.images &&
+    !clean.footnote
+  ) {
     return "";
   }
   // Escape characters that could end the HTML comment early.
