@@ -860,6 +860,7 @@ export function FootnoteTooltip({
   room,
   onOpen,
   onHoverChange,
+  onToggleExcluded,
 }: {
   hover: FootnoteHover;
   note: Footnote;
@@ -872,6 +873,8 @@ export function FootnoteTooltip({
   /** Pressing the tooltip opens the footnote in the message panel. */
   onOpen: () => void;
   onHoverChange: (over: boolean) => void;
+  /** For an unsent instruction: holds it back from the next message, or lets it go again. */
+  onToggleExcluded?: (label: string) => void;
 }) {
   const width = Math.min(TOOLTIP_WIDTH, hover.width - 16);
   const left = Math.max(8, Math.min(hover.left, hover.width - width - 8));
@@ -910,6 +913,21 @@ export function FootnoteTooltip({
       onHoverOut={() => onHoverChange(false)}
     >
       <ScrollView contentContainerStyle={{ padding: 12, gap: 6 }}>
+        {onToggleExcluded && note.meta.comment && note.meta.anchor && !note.meta.sent ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <IconButton
+              icon={note.meta.excluded ? "Ban" : "Send"}
+              label={note.meta.excluded ? "다음 메시지에 포함 (지금: 제외)" : "다음 메시지에서 제외 (지금: 포함)"}
+              theme={theme}
+              align="left"
+              color={note.meta.excluded ? theme.colors.foregroundMuted : theme.colors.accent}
+              onPress={() => onToggleExcluded(note.label)}
+            />
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+              {note.meta.excluded ? "다음 메시지에서 제외" : "다음 메시지에 포함"}
+            </Text>
+          </View>
+        ) : null}
         {note.meta.memo ? (
           <Text style={{ color: theme.colors.foregroundMuted }} numberOfLines={3}>
             메모: {note.meta.memo}

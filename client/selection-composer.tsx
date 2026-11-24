@@ -1,6 +1,6 @@
 import { copyText, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { type MutableRefObject, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, type TextInput as NativeTextInput, Text, View } from "react-native";
+import { type GestureResponderEvent, Pressable, type TextInput as NativeTextInput, Text, View, type ViewStyle } from "react-native";
 import type { AskMode } from "../shared/explain";
 import { keptLength } from "../shared/markdown";
 import { IconButton } from "./controls";
@@ -27,6 +27,12 @@ const COMPOSER_TIPS: Record<AskMode, string> = {
   question: "질문: 입력한 내용을 질문으로 보낸다 (입력이 있을 때 Enter)",
 };
 
+/** Smallest size the box can be dragged to: the buttons and the hint still fit. */
+const MIN_WIDTH = 300;
+const MIN_HEIGHT = 86;
+/** The size the reader gave the box with its corner grip, kept for the boxes opened after it. */
+let composerSize: { width: number; height: number } | null = null;
+
 /** How far below the pointer the box opens; mirrors `watchSelection`'s offset. */
 const POINTER_GAP = 12;
 
@@ -46,6 +52,8 @@ export interface SelectionDraft {
   tempId?: string;
   /** The instruction this box edits; closing it unsaved leaves the instruction as it was. */
   editLabel?: string;
+  /** Whether the instruction is held back from the next message, to start with. */
+  excluded?: boolean;
 }
 
 /** Where 임시 각주 of a view are kept: `file` names the document or agent, `scope` the message. */
@@ -198,6 +206,7 @@ export function SelectionComposer({
   containerWidth,
   containerHeight,
   commentLabel = "주석",
+  nextMessageToggle = false,
   onComment,
   onAsk,
   onClose,
@@ -213,8 +222,13 @@ export function SelectionComposer({
   containerHeight: number;
   /** What a saved comment is called: "주석" on documents, "지시" on agent answers. */
   commentLabel?: string;
+  /**
+   * With a comment that goes out with the next message (an instruction): shows the toggle that
+   * holds it back, passed to `onComment` as `excluded`.
+   */
+  nextMessageToggle?: boolean;
   /** Saves the typed text as a comment; resolves true when saved. Absent where there are no comments. */
-  onComment?: (text: string) => Promise<boolean>;
+  onComment?: (text: string, options: { excluded: boolean }) => Promise<boolean>;
   /** Asks the AI; `text` is the typed request or question, if any. */
   onAsk: (mode: AskMode, text: string | undefined) => void;
   /** Closes the box; `submitted` once its text was sent. */
@@ -229,10 +243,15 @@ export function SelectionComposer({
   const toast = useToast();
   const [text, setText] = useState(draft.initial ?? "");
   const [saving, setSaving] = useState(false);
-  const [height, setHeight] = useState(0);
+  const [excluded, setExcluded] = useState(draft.excluded ?? false);
+  const [layout, setLayout] = useState({ width: 0, height: 0 });
+  const height = layout.height;
+  const [size, setSize] = useState(composerSize);
+  const resizeStart = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
   useEffect(() => {
     setText(draft.initial ?? "");
-  }, [draft.id, draft.initial]);
+    setExcluded(draft.excluded ?? false);
+  }, [draft.id, draft.initial, draft.excluded]);
   const edit = (next: string) => {
     typed.current = next;
     setText(next);
@@ -251,7 +270,7 @@ export function SelectionComposer({
     if (saving || !onComment) return;
     setSaving(true);
     try {
-      if (await onComment(comment)) onClose(true);
+      if (await onComment(comment, { excluded })) onClose(true);
     } finally {
       setSaving(false);
     }
@@ -297,14 +316,40 @@ export function SelectionComposer({
   const pointer = draft.top - POINTER_GAP;
   const above = containerHeight > 0 && height > spaceBelow && pointer > spaceBelow;
   const top = above ? Math.max(0, pointer - 8 - height) : draft.top;
-  const left = Math.max(0, Math.min(draft.left, containerWidth - BAR_WIDTH));
+  const width = size?.width ?? BAR_WIDTH;
+  const left = Math.max(0, Math.min(draft.left, containerWidth - width));
+
+  // The corner grip: dragging it sizes the box, which keeps that size until resized again.
+  const grip = {
+    onStartShouldSetResponder: () => true,
+    onMoveShouldSetResponder: () => true,
+    onResponderTerminationRequest: () => false,
+    onResponderGrant: (event: GestureResponderEvent) => {
+      const { pageX, pageY } = event.nativeEvent;
+      resizeStart.current = { x: pageX, y: pageY, width: layout.width || width, height: layout.height };
+    },
+    onResponderMove: (event: GestureResponderEvent) => {
+      const start = resizeStart.current;
+      if (!start) return;
+      const { pageX, pageY } = event.nativeEvent;
+      const next = {
+        width: Math.max(MIN_WIDTH, Math.min(start.width + pageX - start.x, containerWidth > 0 ? containerWidth - left : Infinity)),
+        height: Math.max(MIN_HEIGHT, start.height + pageY - start.y),
+      };
+      composerSize = next;
+      setSize(next);
+    },
+    onResponderRelease: () => {
+      resizeStart.current = null;
+      input.current?.focus();
+    },
+  };
 
   const styles = useMemo(
     () => ({
       bar: {
         position: "absolute" as const,
         zIndex: 5,
-        width: BAR_WIDTH,
         maxWidth: "100%" as const,
         gap: 6,
         padding: 8,
@@ -329,6 +374,18 @@ export function SelectionComposer({
       },
       row: { flexDirection: "row" as const, alignItems: "center" as const, gap: 6 },
       hint: { flex: 1, textAlign: "right" as const, color: theme.colors.foregroundMuted, fontSize: 11 },
+      gripArea: { position: "absolute" as const, right: 0, bottom: 0, width: 16, height: 16, cursor: "nwse-resize", userSelect: "none" } as unknown as ViewStyle,
+      grip: {
+        position: "absolute" as const,
+        right: 3,
+        bottom: 3,
+        width: 9,
+        height: 9,
+        borderRightWidth: 2,
+        borderBottomWidth: 2,
+        borderBottomRightRadius: 3,
+        borderColor: theme.colors.foregroundMuted,
+      },
     }),
     [theme],
   );
@@ -337,8 +394,8 @@ export function SelectionComposer({
   return (
     <View
       ref={bar}
-      style={[styles.bar, { top, left, opacity: height > 0 ? 1 : 0 }]}
-      onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
+      style={[styles.bar, { top, left, width, opacity: height > 0 ? 1 : 0 }, size ? { height: size.height } : null]}
+      onLayout={(event) => setLayout({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
     >
       <TextInput
         ref={input}
@@ -358,7 +415,7 @@ export function SelectionComposer({
         placeholder={draft.editLabel ? `${commentLabel} 수정` : "내용 입력"}
         placeholderTextColor={theme.colors.foregroundMuted}
         accessibilityLabel={`${commentLabel}, 또는 설명 요청이나 질문 내용`}
-        style={[styles.input, { height: inputHeight }]}
+        style={[styles.input, size ? { flex: 1 } : { height: inputHeight }]}
       />
       <View style={styles.row}>
         {ASK_ACTIONS.map((action) => (
@@ -372,6 +429,23 @@ export function SelectionComposer({
             onPress={() => ask(action.mode)}
           />
         ))}
+        {onComment && nextMessageToggle ? (
+          <IconButton
+            icon={excluded ? "Ban" : "Send"}
+            label={
+              excluded
+                ? `다음 메시지에서 제외: 이 ${commentLabel}는 보내지 않는다. 누르면 포함`
+                : `다음 메시지에 포함: 이 ${commentLabel}를 다음 메시지에 붙여 보낸다. 누르면 제외`
+            }
+            theme={theme}
+            align="left"
+            color={excluded ? theme.colors.foregroundMuted : theme.colors.accent}
+            onPress={() => {
+              setExcluded((value) => !value);
+              input.current?.focus();
+            }}
+          />
+        ) : null}
         {onComment ? (
           <IconButton
             icon="PenLine"
@@ -394,6 +468,9 @@ export function SelectionComposer({
         <Text style={styles.hint} numberOfLines={1}>
           {saving ? "저장 중…" : `Enter 질문(비면 설명)${onComment ? ` · Ctrl+Enter ${commentLabel}${draft.editLabel ? " 저장" : ""}` : ""} · Shift+Enter 줄바꿈 · Esc 취소`}
         </Text>
+      </View>
+      <View accessibilityLabel="크기 조절" style={styles.gripArea} {...grip}>
+        <View style={styles.grip} />
       </View>
       {onSettleClose ? (
         <ConfirmCloseModal

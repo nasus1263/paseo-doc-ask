@@ -1,0 +1,26 @@
+{
+  "name": "paseo-doc-ask-chrome",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@getpaseo/client": "0.17.3",
+    "dompurify": "^3.5.0",
+    "marked": "^18.2.1",
+    "mermaid": "^12.3.0",
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.0",
+    "@types/react": "~19.2.0",
+    "@types/react-dom": "~19.2.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

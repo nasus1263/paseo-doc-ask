@@ -304,7 +304,7 @@ class ChatController {
    * Adds the reader's own comment on a selection in a message. Nothing is sent to the AI, and
    * footnotes on the same passage are kept. Returns an error message, or null when saved.
    */
-  async addComment(selection: MessageSelection, comment: string): Promise<string | null> {
+  async addComment(selection: MessageSelection, comment: string, excluded = false): Promise<string | null> {
     const range = locateRendered(selection.source, selection.selected, selection.hint);
     if (!range) return "선택한 부분을 메시지에서 찾지 못했습니다.";
     try {
@@ -312,6 +312,7 @@ class ChatController {
         (latest) =>
           annotateChat(latest, selection.source, selection.key, range, "지시", selection.selected, comment, {
             comment: true,
+            excluded,
           }).comments,
         "",
       );
@@ -324,12 +325,14 @@ class ChatController {
    * Rewrites the reader's instruction `label`. An edited instruction counts as unsent again, so
    * the new wording goes out with the next message. Returns an error message, or null when saved.
    */
-  async editComment(label: string, comment: string): Promise<string | null> {
+  async editComment(label: string, comment: string, excluded?: boolean): Promise<string | null> {
     const meta = this.notes().find((n) => n.label === label)?.meta ?? {};
     try {
       return await this.update((latest) => {
         const edited = replaceFootnoteBody(latest, label, comment);
-        return edited === null ? null : setNoteMeta(edited, label, { ...meta, sent: false });
+        return edited === null
+          ? null
+          : setNoteMeta(edited, label, { ...meta, sent: false, excluded: excluded ?? meta.excluded });
       }, "이 지시를 찾지 못했습니다.");
     } catch (cause) {
       return `저장 실패: ${cause instanceof Error ? cause.message : String(cause)}`;

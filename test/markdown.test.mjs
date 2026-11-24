@@ -328,3 +328,13 @@ test("markFollowUps links each follow-up to its passage in an earlier unit", asy
   // An overlapping passage is shown by the mark already there.
   assert.deepEqual(links.get(4), { quoted: false, shown: 1 });
 });
+
+test("a question is kept whole in its title; a passage is cut", () => {
+  const long = "main desktop에서 sub desktop을 조작하게 하면 안 됨? 또한 각 desktop은 파일은 공유하고 화면만 따로 쓰는 건가?";
+  const passage = "가".repeat(80);
+  const defined = `[^1]: **설명: x**\n\n    답\n`;
+  const asked = appendToFootnote(defined, "1", "질문", long, "답2");
+  assert.ok(asked.includes(`**질문: ${long}**`));
+  const explained = appendToFootnote(defined, "1", "설명", passage, "답3");
+  assert.ok(explained.includes(`**설명: ${"가".repeat(60)}…**`));
+});

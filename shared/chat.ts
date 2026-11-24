@@ -1,6 +1,7 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import {
+  anchorRange,
   buildFootnote,
   COMMENT_CLOSE,
   COMMENT_OPEN,
@@ -17,6 +18,8 @@ import {
   superscript,
   type TextRange,
 } from "./markdown";
+
+export { anchorRange };
 
 /**
  * Footnotes on agent messages. Messages never change, so a footnote points at a message and the
@@ -59,13 +62,6 @@ export function anchorAt(message: string, text: string, range: TextRange): NoteA
   let occurrence = 0;
   for (let i = text.indexOf(quote); i !== -1 && i < range.from; i = text.indexOf(quote, i + 1)) occurrence++;
   return { message, quote, occurrence };
-}
-
-/** Where an anchor points in `text`, or null when that occurrence no longer exists. */
-export function anchorRange(text: string, anchor: NoteAnchor): TextRange | null {
-  let index = text.indexOf(anchor.quote);
-  for (let n = 0; index !== -1 && n < anchor.occurrence; n++) index = text.indexOf(anchor.quote, index + 1);
-  return index === -1 ? null : { from: index, to: index + anchor.quote.length };
 }
 
 /**
@@ -292,7 +288,7 @@ export function annotateChat(
   heading: string,
   subject: string,
   answer: string,
-  options: { comment?: boolean } = {},
+  options: { comment?: boolean; excluded?: boolean } = {},
 ): { comments: string; id: string; replaced: string[] } {
   const replaced: string[] = [];
   if (!options.comment) {
@@ -308,7 +304,11 @@ export function annotateChat(
   const existing = comments.replace(/\s+$/, "");
   const definition = buildFootnote(id, heading, subject, answer);
   const appended = existing === "" ? `${definition}\n` : `${existing}\n\n${definition}\n`;
-  const meta = { anchor: anchorAt(key, text, range), ...(options.comment ? { comment: true } : {}) };
+  const meta = {
+    anchor: anchorAt(key, text, range),
+    ...(options.comment ? { comment: true } : {}),
+    ...(options.comment && options.excluded ? { excluded: true } : {}),
+  };
   return { comments: setNoteMeta(appended, id, meta) ?? appended, id, replaced };
 }
 

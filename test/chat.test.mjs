@@ -208,3 +208,14 @@ test("replaceFootnoteBody edits an instruction and keeps its follow-ups", async 
   assert.equal(chatNotes(replaceFootnoteBody(text, "1", "")).length, 1);
   assert.equal(replaceFootnoteBody(text, "9", "x"), null);
 });
+
+test("an instruction can start held back from the next message", () => {
+  const text = "ab cd";
+  const held = annotateChat("", text, "m1", { from: 0, to: 2 }, "지시", "ab", "고쳐", { comment: true, excluded: true });
+  assert.equal(chatNotes(held.comments)[0].meta.excluded, true);
+  const sent = annotateChat("", text, "m1", { from: 0, to: 2 }, "지시", "ab", "고쳐", { comment: true });
+  assert.equal(chatNotes(sent.comments)[0].meta.excluded, undefined);
+  // Only the reader's own comments are held back; an AI answer never is.
+  const answer = annotateChat("", text, "m1", { from: 0, to: 2 }, "설명", "ab", "답", { excluded: true });
+  assert.equal(chatNotes(answer.comments)[0].meta.excluded, undefined);
+});

@@ -23,13 +23,15 @@ export function NotesPanel({ theme, layout, workspaceId }: PluginWorkspacePanelP
   const pad = layout.compact ? 12 : 14;
   // Opening a note from the list puts the cursor in its follow-up field.
   const [focusRequest, setFocusRequest] = useState(0);
-  // Each document or agent tab keeps its own list and detail scroll positions.
+  // Each document or agent tab keeps its own list scroll position, and each footnote (질문,
+  // 지시, …) opened below it its own detail position, in memory only.
   const scrollKey = notes && notes.workspaceId === workspaceId ? `${workspaceId}
 ${notes.path}` : null;
   const list = useRememberedScroll(scrollKey && `${scrollKey}
 list`);
   const detail = useRememberedScroll(scrollKey && `${scrollKey}
-detail`);
+detail
+${notes?.message?.note ?? ""}`);
   const root = useWorkspace(workspaceId, (workspace) => workspace.directory);
   // A relative image path is read against the document's folder, then the workspace's.
   const documentPath = notes?.path.startsWith("agent:") ? null : (notes?.path ?? null);
@@ -168,8 +170,15 @@ detail`);
             </Text>
           ) : null}
         </View>
-        {instruction && note.meta.excluded && !note.meta.sent ? (
-          <Icon name="Ban" size={13} color={theme.colors.foregroundMuted} />
+        {instruction && !note.meta.sent && actions.toggleExcluded ? (
+          <IconButton
+            icon={note.meta.excluded ? "Ban" : "Send"}
+            label={note.meta.excluded ? "다음 메시지에 포함 (지금: 제외)" : "다음 메시지에서 제외 (지금: 포함)"}
+            theme={theme}
+            align="right"
+            color={note.meta.excluded ? theme.colors.foregroundMuted : theme.colors.accent}
+            onPress={() => actions.toggleExcluded?.(note.label)}
+          />
         ) : null}
         {note.meta.bookmark ? <Icon name="Star" size={13} color={theme.colors.statusWarning} /> : null}
       </Pressable>

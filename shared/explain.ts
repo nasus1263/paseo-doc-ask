@@ -26,6 +26,16 @@ export const explainRpc = defineRpc({
     passage: z.string().optional(),
     /** Names the request so `explainStream` can follow its answer while it is written. */
     requestId: z.string().optional(),
+    /**
+     * On a web page (`path` = `web:<url>`): the elements with an id the selection touches,
+     * inside it or around it (`ancestor`), as clues to where the passage comes from.
+     */
+    elements: z.array(z.object({ id: z.string(), tag: z.string(), ancestor: z.boolean() })).max(200).optional(),
+    /**
+     * The reader's own notes on the page not yet sent with a question and not held back: each
+     * passage and what the reader wrote about it. They go out once, with the next question.
+     */
+    readerNotes: z.array(z.object({ quote: z.string(), comment: z.string() })).max(100).optional(),
   }),
   output: z.object({ answer: z.string() }),
 });

@@ -89,7 +89,12 @@ export function ChatMessage({
       const note = controller.notes().find((n) => n.number === number);
       const selection = note?.meta.comment ? decorations.current?.selectionOf(number, point) : null;
       if (!note || !selection) return controller.openNoteByNumber(number);
-      open({ ...selection, initial: controller.commentText(note.label), editLabel: note.label });
+      open({
+        ...selection,
+        initial: controller.commentText(note.label),
+        editLabel: note.label,
+        excluded: note.meta.excluded ?? false,
+      });
     },
     [controller, open],
   );
@@ -191,17 +196,18 @@ export function ChatMessage({
             containerWidth={size?.width ?? 0}
             containerHeight={size?.height ?? 0}
             commentLabel="지시"
+            nextMessageToggle
             onClose={close}
-            onComment={async (comment) => {
+            onComment={async (comment, { excluded }) => {
               if (draft.editLabel) {
-                const failure = await controller.editComment(draft.editLabel, comment);
+                const failure = await controller.editComment(draft.editLabel, comment, excluded);
                 if (failure) toast.error(failure);
                 else toast.show("지시를 고쳤습니다.", { variant: "success" });
                 return failure === null;
               }
               const selection = picked();
               if (!selection) return false;
-              const failure = await controller.addComment(selection, comment);
+              const failure = await controller.addComment(selection, comment, excluded);
               if (failure) {
                 toast.error(failure);
                 return false;
@@ -249,6 +255,7 @@ export function ChatMessage({
             overTip.current = over;
             if (!over) setHover(null);
           }}
+          onToggleExcluded={(label) => controller.actions.toggleExcluded?.(label)}
         />
       ) : null}
     </View>

@@ -177,7 +177,7 @@ async function createExplainer(paseo: Paseo, workspaceId: string): Promise<strin
   return agent.id;
 }
 
-function buildPrompt(
+export function buildPrompt(
   agentId: string,
   input: RpcInput<typeof explainRpc>,
   extraPrompt: string,
@@ -188,7 +188,9 @@ function buildPrompt(
   // An agent answer is not a file: say what it is and where its workspace is.
   const source = input.path.startsWith("agent:")
     ? `Paseo 에이전트의 답변 하나${directory ? ` (그 에이전트의 작업 폴더: ${directory})` : ""}`
-    : `문서: ${input.path}`;
+    : input.path.startsWith("web:")
+      ? `웹 페이지: ${input.path.slice("web:".length)} (화면에 보이는 글자만 전달)`
+      : `문서: ${input.path}`;
   if (directory && !input.path.startsWith("agent:")) parts.push(`워크스페이스 폴더: ${directory}`);
   if (known) {
     parts.push(`${source} (앞서 전달한 내용과 동일)`);
@@ -210,6 +212,29 @@ function buildPrompt(
     if (passage) parts.push("이 각주가 달린 원래 구절:", "<passage>", passage, "</passage>");
   }
   parts.push("", "<selection>", input.selection, "</selection>");
+  if (input.elements?.length) {
+    parts.push(
+      "선택 부분에 걸친 HTML 요소의 id다. 페이지 소스를 찾을 때 단서로 쓴다.",
+      "<elements>",
+      ...input.elements.map((el) => `- #${el.id} <${el.tag}>${el.ancestor ? " (선택 부분을 감싸는 요소)" : ""}`),
+      "</elements>",
+    );
+  }
+  if (input.readerNotes?.length) {
+    parts.push(
+      "",
+      "사용자가 이 페이지에 남긴 주석이다. 사용자의 생각이나 요청이므로 답할 때 따르거나 참고한다.",
+      "<reader_notes>",
+      ...input.readerNotes.map(({ quote, comment }) => {
+        const quoted = quote
+          .split("\n")
+          .map((line) => `> ${line}`)
+          .join("\n");
+        return comment ? `${quoted}\n${comment}` : quoted;
+      }),
+      "</reader_notes>",
+    );
+  }
   const question = input.question?.trim();
   if (input.mode === "question" && question) {
     parts.push("위 선택 부분에 대한 질문에 답해 줘.", "<question>", question, "</question>");

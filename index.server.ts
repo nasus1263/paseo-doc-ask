@@ -9,6 +9,8 @@ import { resolveLinks } from "./server/links";
 import { permissionPrompts } from "./server/prompts";
 import { followAnswer } from "./server/stream";
 import { readTempNotes, writeTempNotes } from "./server/temp-notes";
+import { readWebNotes, writeWebNotes } from "./server/web-notes";
+import { openWebWorkspace } from "./server/web-workspace";
 import {
   bookmarksRpc,
   commentsReadRpc,
@@ -24,6 +26,7 @@ import { chatNotesReadRpc, chatNotesWriteRpc, chatSettings } from "./shared/chat
 import { permissionPromptsStream, permissionRespondRpc } from "./shared/permission";
 import { tempNotesReadRpc, tempNotesWriteRpc } from "./shared/temp-notes";
 import { imageReadRpc } from "./shared/visuals";
+import { webNotesReadRpc, webNotesWriteRpc, webWorkspaceRpc } from "./shared/web";
 
 /** Shortest time between two drafts of an answer sent to the app. */
 const STREAM_INTERVAL_MS = 100;
@@ -67,6 +70,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(imageReadRpc, readImage);
   server.handle(tempNotesReadRpc, readTempNotes);
   server.handle(tempNotesWriteRpc, writeTempNotes);
+  server.handle(webNotesReadRpc, readWebNotes);
+  server.handle(webNotesWriteRpc, writeWebNotes);
+  server.handle(webWorkspaceRpc, openWebWorkspace);
   server.handle(permissionPromptsStream, (_input, { push, signal }) => {
     const stop = permissionPrompts.listen((prompts) => void push({ prompts }));
     signal.addEventListener("abort", stop, { once: true });

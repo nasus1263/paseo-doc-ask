@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "문서 질문 (Paseo)",
+  "version": "0.1.0",
+  "description": "웹 페이지에서 드래그해 Paseo 해설 에이전트에게 설명·시각화·질문을 받고 각주로 남긴다.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtCGLlWU8v1dgeJShvUmKUHbk3H2MCThhg8Orf5cSorNIH68DzAFUaU2zcYaUWlsQ04Udhxp4s2w1f8SYYy4fECaqJzVCoiBOTfDWuZQjS2N4eQTd1Zv4Gs2Ezp31Tp0By22tZQERPUFrHjB8+uNzYLFFOibj1VauohpcQEXoYHchdo/7KoUlmsSmCXRe+mQgm0wEl5f7ccZBfWeUNvUYi21QHDUkZocZ8aFXMPEmMNHsIghkb1ITu5Zrnb6rKICgSuFGmThCe/tU28FFIqaQRojCZIQ8YUxBpOvhI7xgWq6xakq5afbNYGQcOfhBn3xM634zCAaFl/lMG8kJfyV9kQIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["sidePanel", "storage", "tabs"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "문서 질문" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*", "file:///*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "sandbox": { "pages": ["sandbox.html"] },
+  "content_security_policy": {
+    "sandbox": "sandbox allow-scripts; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; img-src * data: blob:; font-src * data:; connect-src *"
+  }
+}

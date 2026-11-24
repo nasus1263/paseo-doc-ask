@@ -6,6 +6,14 @@ export interface TextRange {
 }
 
 const TITLE_MAX = 60;
+
+/**
+ * A title's subject as stored: a passage (설명, 시각화, 주석) is cut, since the passage itself is
+ * kept elsewhere; the reader's question is kept whole, since nothing else keeps it.
+ */
+function shortSubject(kind: string, flat: string): string {
+  return kind !== "질문" && flat.length > TITLE_MAX ? `${flat.slice(0, TITLE_MAX)}…` : flat;
+}
 const FENCE = /^\s*(```|~~~)/;
 const FOOTNOTE_REF = /^\[\^[^\]\s]+\]:?/;
 const FOOTNOTE_DEF = /^\[\^([^\]\s]+)\]:[ \t]?(.*)$/;
@@ -175,7 +183,7 @@ export function nextFootnoteLabel(text: string): string {
 /** A footnote definition titled `label: subject` whose body is the answer, indented as GFM requires. */
 export function buildFootnote(id: string, label: string, subject: string, answer: string): string {
   const flat = subject.replace(/\s+/g, " ").trim();
-  const title = flat.length > TITLE_MAX ? `${flat.slice(0, TITLE_MAX)}…` : flat;
+  const title = shortSubject(label, flat);
   const body = answer
     .trim()
     .split("\n")
@@ -425,7 +433,7 @@ export function appendToFootnote(
   const span = definitionSpan(lines, label);
   if (!span) return null;
   const flat = subject.replace(/\s+/g, " ").trim();
-  const title = flat.length > TITLE_MAX ? `${flat.slice(0, TITLE_MAX)}…` : flat;
+  const title = shortSubject(heading, flat);
   const indent = (line: string) => (line.trim() === "" ? "" : `    ${line}`);
   const named = quote !== undefined && quote.replace(/\s+/g, " ").trim() === flat && title === flat;
   const quoted = quote?.trim() && !named
@@ -675,6 +683,13 @@ export interface NoteAnchor {
   message: string;
   quote: string;
   occurrence: number;
+}
+
+/** Where an anchor points in `text`, or null when that occurrence no longer exists. */
+export function anchorRange(text: string, anchor: NoteAnchor): TextRange | null {
+  let index = text.indexOf(anchor.quote);
+  for (let n = 0; index !== -1 && n < anchor.occurrence; n++) index = text.indexOf(anchor.quote, index + 1);
+  return index === -1 ? null : { from: index, to: index + anchor.quote.length };
 }
 
 function parseAnchor(value: unknown): NoteAnchor | undefined {
