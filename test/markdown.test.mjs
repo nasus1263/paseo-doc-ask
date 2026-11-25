@@ -279,6 +279,18 @@ test("a document comment on free text is highlighted and marked as a comment", (
   assert.match(result.comments, /^\[\^1\]: \*\*주석: world\*\* <!-- doc-ask \{"comment":true\} -->/);
 });
 
+test("a document instruction keeps being held back, and once sent is painted as sent", () => {
+  const result = annotate("hello world\n", "", { from: 6, to: 11 }, "지시", "world", "짧게", {
+    comment: true,
+    excluded: true,
+  });
+  assert.match(result.comments, /^\[\^1\]: \*\*지시: world\*\* <!-- doc-ask \{"comment":true,"excluded":true\} -->/);
+  const sent = setNoteMeta(result.comments, "1", { comment: true, sent: true });
+  const { marks, notes } = prepareFootnotes(result.doc, sent);
+  assert.deepEqual(marks, [{ text: "world", number: 1, comment: true, sent: true }]);
+  assert.equal(notes[0].passage, "world");
+});
+
 test("splitTitle separates a unit's kind and subject from its body", () => {
   assert.deepEqual(splitTitle("**설명: 낙하**\n\n본문"), { kind: "설명", subject: "낙하", body: "본문" });
   assert.deepEqual(splitTitle("**지시: a: b**"), { kind: "지시", subject: "a: b", body: "" });

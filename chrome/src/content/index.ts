@@ -11,6 +11,8 @@ import { documentFor, elementsOf, offsetAt, type PageText, rangeAt, readPageText
 
 const NOTE = "doc-ask-note";
 const COMMENT = "doc-ask-comment";
+/** A 지시 already sent: underlined instead of filled, as in the plugin. */
+const SENT = "doc-ask-comment-sent";
 const PENDING = "doc-ask-pending";
 const FLASH = "doc-ask-flash";
 
@@ -18,6 +20,7 @@ const sheet = new CSSStyleSheet();
 sheet.replaceSync(`
 ::highlight(${NOTE}) { background-color: rgba(255, 213, 79, 0.55); }
 ::highlight(${COMMENT}) { background-color: rgba(255, 143, 199, 0.5); }
+::highlight(${SENT}) { text-decoration: underline dotted rgba(236, 72, 153, 0.9); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 ::highlight(${FLASH}) { background-color: rgba(255, 152, 0, 0.8); }
 `);
 /** The passage the box asks about, painted as the page paints a selection. */
@@ -86,6 +89,7 @@ function paint(): void {
     placed = [];
     CSS.highlights.delete(NOTE);
     CSS.highlights.delete(COMMENT);
+    CSS.highlights.delete(SENT);
     return;
   }
   const page = readPageText();
@@ -97,7 +101,9 @@ function paint(): void {
     if (range) placed.push({ note, range });
   }
   CSS.highlights.set(NOTE, new Highlight(...placed.filter(({ note }) => !note.meta.comment).map(({ range }) => range)));
-  CSS.highlights.set(COMMENT, new Highlight(...placed.filter(({ note }) => note.meta.comment).map(({ range }) => range)));
+  const comments = placed.filter(({ note }) => note.meta.comment);
+  CSS.highlights.set(COMMENT, new Highlight(...comments.filter(({ note }) => !note.meta.sent).map(({ range }) => range)));
+  CSS.highlights.set(SENT, new Highlight(...comments.filter(({ note }) => note.meta.sent).map(({ range }) => range)));
 }
 
 // Pages change after load (SPAs, lazy content): paint again once they settle.
@@ -119,7 +125,11 @@ function editable(node: Node): boolean {
 function captureSelection(): { selection: PageSelection; range: Range } | null {
   const current = getSelection();
   if (!current || current.isCollapsed || current.rangeCount === 0) return null;
-  const range = current.getRangeAt(0).cloneRange();
+  return captureRange(current.getRangeAt(0).cloneRange(), current.toString().trim());
+}
+
+/** `range` of the page as a footnote request; `shown` is its text as the reader sees it. */
+function captureRange(range: Range, shown = ""): { selection: PageSelection; range: Range } | null {
   if (editable(range.startContainer) || overlay.host.contains(range.commonAncestorContainer)) return null;
   const page: PageText = readPageText();
   const from = offsetAt(page, range.startContainer, range.startOffset);
@@ -127,7 +137,7 @@ function captureSelection(): { selection: PageSelection; range: Range } | null {
   if (from === null || to === null || to <= from) return null;
   const quote = page.text.slice(from, to);
   if (!quote.trim()) return null;
-  const selected = current.toString().trim() || quote;
+  const selected = shown || quote;
   return {
     range,
     selection: {
@@ -150,8 +160,11 @@ let pressOnPending = false;
 
 function openBox(): void {
   const captured = captureSelection();
-  if (!captured) return;
-  const { selection, range } = captured;
+  if (captured) showBox(captured);
+}
+
+/** Opens the box on a passage; with `edit`, to rewrite that 지시 as in the plugin. */
+function showBox({ selection, range }: { selection: PageSelection; range: Range }, edit?: Footnote): void {
   pending = range;
   paintPendingLikeSelection(range);
   overlay.openBox({
@@ -160,6 +173,7 @@ function openBox(): void {
       return rects.length > 0 ? rects[rects.length - 1] : null;
     },
     selectedText: selection.selected,
+    ...(edit ? { edit: { text: commentOf(edit), excluded: edit.meta.excluded ?? false } } : {}),
     onClose: () => {
       pending = null;
       CSS.highlights.delete(PENDING);
@@ -177,13 +191,12 @@ function openBox(): void {
         getSelection()?.removeAllRanges();
         return null;
       }
-      const { error } = await send<{ error: string | null }>({
-        type: "comment",
-        selection,
-        comment: action.text,
-        excluded: action.excluded,
-        ...(action.images.length ? { images: action.images } : {}),
-      });
+      const images = action.images.length ? { images: action.images } : {};
+      const { error } = await send<{ error: string | null }>(
+        edit
+          ? { type: "comment.edit", url, label: edit.label, comment: action.text, excluded: action.excluded, ...images }
+          : { type: "comment", selection, comment: action.text, excluded: action.excluded, ...images },
+      );
       if (error) return error;
       overlay.closeBox();
       getSelection()?.removeAllRanges();
@@ -261,26 +274,45 @@ function openNote(note: Footnote): void {
   void send({ type: "note.open", url, label: note.label });
 }
 
+/** A 지시's own words, without its title and follow-ups. */
+function commentOf(note: Footnote): string {
+  const first = splitFollowUps(note.content)[0] ?? "";
+  return (splitTitle(first)?.body ?? first).trim();
+}
+
+/** Clicking a 지시 opens it for editing where it is; other footnotes open in the side panel. */
+function clickNote(note: Footnote): void {
+  overlay.hideTip();
+  shown = null;
+  const entry = note.meta.comment ? placed.find((p) => p.note.label === note.label) : undefined;
+  const captured = entry ? captureRange(entry.range.cloneRange()) : null;
+  if (!captured) return openNote(note);
+  getSelection()?.removeAllRanges();
+  showBox(captured, note);
+}
+
 let shown: Footnote | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | undefined;
 let shownRect: DOMRect | null = null;
 let frame = 0;
 
-/** Shows `note`'s tooltip; an unsent 주석 gets the toggle for the next question. */
+/**
+ * Shows `note`'s tooltip; a 지시 gets the delete button and, while unsent, the toggle for the
+ * next question.
+ */
 function showTip(note: Footnote, rect: DOMRect): void {
   shown = note;
   shownRect = rect;
   const { title, body } = describe(note);
-  const unsent = note.meta.comment && note.meta.anchor && !note.meta.sent;
-  overlay.showTip(
-    rect,
-    title,
-    body,
-    () => openNote(note),
-    unsent
-      ? { excluded: note.meta.excluded ?? false, toggle: () => void send({ type: "note.exclude", url, label: note.label }) }
-      : undefined,
-  );
+  const remove = () => {
+    shown = null;
+    overlay.hideTip();
+    void send({ type: "note.delete", url, label: note.label });
+  };
+  const next = note.meta.sent
+    ? undefined
+    : { excluded: note.meta.excluded ?? false, toggle: () => void send({ type: "note.exclude", url, label: note.label }) };
+  overlay.showTip(rect, title, body, () => clickNote(note), note.meta.comment ? { next, remove } : undefined);
 }
 
 document.addEventListener(
@@ -309,7 +341,7 @@ document.addEventListener(
 document.addEventListener("click", (event) => {
   if (overlay.contains(event.target) || !getSelection()?.isCollapsed) return;
   const hit = hitAt(event.clientX, event.clientY);
-  if (hit) openNote(hit.note);
+  if (hit) clickNote(hit.note);
 });
 
 // --- background events ----------------------------------------------------------------------

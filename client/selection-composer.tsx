@@ -218,8 +218,9 @@ export function SelectionComposer({
   theme,
   containerWidth,
   containerHeight,
-  commentLabel = "주석",
+  commentLabel = "지시",
   nextMessageToggle = false,
+  nextLabel = "다음 메시지",
   onComment,
   onAsk,
   onClose,
@@ -235,13 +236,15 @@ export function SelectionComposer({
   theme: Theme;
   containerWidth: number;
   containerHeight: number;
-  /** What a saved comment is called: "주석" on documents, "지시" on agent answers. */
+  /** What a saved comment is called: "지시". */
   commentLabel?: string;
   /**
    * With a comment that goes out with the next message (an instruction): shows the toggle that
    * holds it back, passed to `onComment` as `excluded`.
    */
   nextMessageToggle?: boolean;
+  /** What the instruction goes out with: "다음 메시지" in a conversation, "다음 질문" on a document. */
+  nextLabel?: string;
   /**
    * Saves the typed text and pasted images (stored ids) as a comment; resolves true when saved.
    * Absent where there are no comments.
@@ -484,8 +487,8 @@ export function SelectionComposer({
             icon={excluded ? "Ban" : "Send"}
             label={
               excluded
-                ? `다음 메시지에서 제외: 이 ${commentLabel}는 보내지 않는다. 누르면 포함`
-                : `다음 메시지에 포함: 이 ${commentLabel}를 다음 메시지에 붙여 보낸다. 누르면 제외`
+                ? `${nextLabel}에서 제외: 이 ${commentLabel}는 보내지 않는다. 누르면 포함`
+                : `${nextLabel}에 포함: 이 ${commentLabel}를 ${nextLabel}에 붙여 보낸다. 누르면 제외`
             }
             theme={theme}
             align="left"

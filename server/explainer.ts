@@ -233,7 +233,7 @@ export function buildPrompt(
   if (input.readerNotes?.length) {
     parts.push(
       "",
-      "사용자가 이 페이지에 남긴 주석이다. 사용자의 생각이나 요청이므로 답할 때 따르거나 참고한다.",
+      "사용자가 이 문서에 남긴 지시다. 사용자의 생각이나 요청이므로 답할 때 따르거나 참고한다.",
       "<reader_notes>",
       ...input.readerNotes.map(({ quote, comment, images }) => {
         const quoted = quote

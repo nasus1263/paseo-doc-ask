@@ -127,19 +127,21 @@ ${notes?.message?.note ?? ""}`);
 
   const { message, actions, Dialogs } = notes;
   const openNote = message?.note === undefined ? undefined : notes.notes.find((n) => n.label === message.note);
-  // The reader's own notes are listed apart: instructions on an agent answer, comments on a document.
+  // The reader's own instructions are listed apart, on an agent answer and on a document alike.
   const chat = notes.path.startsWith("agent:");
-  const ownLabel = chat ? "지시" : "주석";
+  const ownLabel = "지시";
+  // What an instruction goes out with: the next message, or on a document the next question.
+  const next = chat ? "다음 메시지" : "다음 질문";
   const footnotes = notes.notes.filter((note) => !note.meta.comment);
-  // In a conversation, instructions still to go come first; those already sent follow, muted.
+  // Instructions still to go come first; those already sent follow, muted.
   const own = notes.notes
     .filter((note) => note.meta.comment)
-    .sort((a, b) => (chat ? Number(a.meta.sent ?? false) - Number(b.meta.sent ?? false) : 0));
+    .sort((a, b) => Number(a.meta.sent ?? false) - Number(b.meta.sent ?? false));
 
   const row = (note: Footnote) => {
     const [title = "", ...rest] = note.content.split("\n");
     // An instruction shows no number in the answer: list it by its text, then its passage.
-    const instruction = chat && note.meta.comment;
+    const instruction = note.meta.comment === true;
     const sent = instruction && note.meta.sent === true;
     const active = note.label === message?.note;
     return (
@@ -172,7 +174,7 @@ ${notes?.message?.note ?? ""}`);
               </Text>
               <Text style={styles.memo} numberOfLines={1}>
                 {note.meta.footnote ? `각주(${note.meta.footnote.title}) 중 ` : ""}“
-                {note.meta.footnote?.quote ?? note.meta.anchor?.quote ?? title.replace(/\*\*/g, "")}”
+                {note.meta.footnote?.quote ?? note.meta.anchor?.quote ?? note.passage ?? title.replace(/\*\*/g, "")}”
                 {sent ? " · 보냄" : ""}
               </Text>
             </>
@@ -196,7 +198,7 @@ ${notes?.message?.note ?? ""}`);
         {instruction && !note.meta.sent && actions.toggleExcluded ? (
           <IconButton
             icon={note.meta.excluded ? "Ban" : "Send"}
-            label={note.meta.excluded ? "다음 메시지에 포함 (지금: 제외)" : "다음 메시지에서 제외 (지금: 포함)"}
+            label={note.meta.excluded ? `${next}에 포함 (지금: 제외)` : `${next}에서 제외 (지금: 포함)`}
             theme={theme}
             align="right"
             color={note.meta.excluded ? theme.colors.foregroundMuted : theme.colors.accent}

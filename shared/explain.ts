@@ -33,8 +33,9 @@ export const explainRpc = defineRpc({
      */
     elements: z.array(z.object({ id: z.string(), tag: z.string(), ancestor: z.boolean() })).max(200).optional(),
     /**
-     * The reader's own notes on the page not yet sent with a question and not held back: each
-     * passage and what the reader wrote about it. They go out once, with the next question.
+     * The reader's instructions (지시) on the document or page not yet sent with a question and
+     * not held back: each passage and what the reader wrote about it. They go out once, with the
+     * next question.
      */
     readerNotes: z
       .array(z.object({ quote: z.string(), comment: z.string(), images: imageIdsSchema.optional() }))

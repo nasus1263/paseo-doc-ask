@@ -5,6 +5,7 @@ import {
   type Footnote,
   type NoteMeta,
   removeFootnote,
+  replaceFootnoteBody,
   setNoteMeta,
   splitFollowUps,
   splitTitle,
@@ -82,7 +83,7 @@ class PageNotes {
   openNote(label: string): void {
     const note = this.notes().find((n) => n.label === label);
     if (!note) return;
-    const status = note.meta.comment ? "주석" : `각주 ${note.number}`;
+    const status = note.meta.comment ? "지시" : `각주 ${note.number}`;
     this.set({ message: { kind: "note", title: "", status, answer: null, note: label } });
   }
 
@@ -162,7 +163,10 @@ class PageNotes {
     });
   }
 
-  /** The reader's own note on a passage; nothing goes to the AI. Returns an error, or null. */
+  /**
+   * The reader's instruction (지시) on a passage; nothing goes to the AI now, it goes out with the
+   * next question unless `excluded`. Returns an error, or null.
+   */
   async addComment(
     selection: PageSelection,
     comment: string,
@@ -174,13 +178,32 @@ class PageNotes {
       const images = await this.storeImages(pasted);
       return await this.update(
         (latest) =>
-          annotateChat(latest, selection.pageText, PAGE_KEY, range, "주석", selection.selected, comment, {
+          annotateChat(latest, selection.pageText, PAGE_KEY, range, "지시", selection.selected, comment, {
             comment: true,
             excluded,
             images,
           }).comments,
         "",
       );
+    } catch (cause) {
+      return `저장 실패: ${describe(cause)}`;
+    }
+  }
+
+  /**
+   * Rewrites instruction `label`. An edited instruction counts as unsent again, so the new
+   * wording goes out with the next question. Newly pasted images join those it has. Returns an
+   * error, or null.
+   */
+  async editComment(label: string, comment: string, excluded: boolean, pasted?: PastedImage[]): Promise<string | null> {
+    try {
+      const images = await this.storeImages(pasted);
+      return await this.update((latest) => {
+        const meta = chatNotes(latest).find((n) => n.label === label)?.meta;
+        const edited = meta ? replaceFootnoteBody(latest, label, comment) : null;
+        if (!meta || edited === null) return null;
+        return setNoteMeta(edited, label, { ...meta, sent: false, excluded, images: [...(meta.images ?? []), ...images] });
+      }, "이 지시를 찾지 못했습니다.");
     } catch (cause) {
       return `저장 실패: ${describe(cause)}`;
     }
@@ -231,7 +254,7 @@ class PageNotes {
       failure = await this.update((latest) => {
         const meta = chatNotes(latest).find((n) => n.label === label)?.meta;
         return meta ? setNoteMeta(latest, label, change(meta)) : null;
-      }, "이 주석을 찾지 못했습니다.");
+      }, "이 지시를 찾지 못했습니다.");
     } catch (cause) {
       failure = `저장 실패: ${describe(cause)}`;
     }

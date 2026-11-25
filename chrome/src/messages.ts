@@ -52,8 +52,11 @@ export type ContentRequest =
   | { type: "ask"; selection: PageSelection; mode: AskMode; question?: string; images?: PastedImage[] }
   /** `excluded`: the note is held back from the next question on the page. */
   | { type: "comment"; selection: PageSelection; comment: string; excluded: boolean; images?: PastedImage[] }
+  /** Rewrites 지시 `label`; it counts as unsent again. `images` are added to those it has. */
+  | { type: "comment.edit"; url: string; label: string; comment: string; excluded: boolean; images?: PastedImage[] }
   | { type: "note.open"; url: string; label: string }
-  | { type: "note.exclude"; url: string; label: string };
+  | { type: "note.exclude"; url: string; label: string }
+  | { type: "note.delete"; url: string; label: string };
 
 /** Background → content script. */
 export type ContentEvent =

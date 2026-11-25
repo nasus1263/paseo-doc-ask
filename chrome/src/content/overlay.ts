@@ -21,7 +21,11 @@ const ICONS = {
   question: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
   comment: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   remove: '<path d="M18 6 6 18M6 6l12 12"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
 };
+
+/** How long the delete button in a tooltip waits for its second press. */
+const DELETE_ARM_MS = 3000;
 
 const STYLE = `
 :host { all: initial; }
@@ -44,7 +48,10 @@ svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width:
 .tip .body { white-space: pre-wrap; color: #57606a; }
 .tip .more { color: #4c8bf5; font-size: 12px; margin-top: 4px; }
 button.on { color: #2f6fe0; }
-.tip .next { display: flex; align-items: center; gap: 4px; margin: -4px 0 4px -4px; color: #57606a; font-size: 12px; }
+.tip .next { display: flex; align-items: center; gap: 4px; margin: -4px -4px 4px -4px; color: #57606a; font-size: 12px; }
+.tip .next .spacer { flex: 1; }
+.tip .next .armed { color: #cf222e; }
+button.danger { color: #cf222e; }
 .images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .images:empty { display: none; }
 .thumb { position: relative; width: 56px; height: 56px; border: 1px solid #d0d7de; border-radius: 6px; overflow: hidden; }
@@ -70,6 +77,8 @@ interface BoxOptions {
   selectedText: string;
   onAction: (action: BoxAction) => Promise<string | null> | void;
   onClose: () => void;
+  /** Editing an existing 지시: its words and whether it is held back, to start with. */
+  edit?: { text: string; excluded: boolean };
 }
 
 export class Overlay {
@@ -104,10 +113,11 @@ export class Overlay {
     this.boxOptions = options;
     const box = document.createElement("div");
     box.className = "box";
-    box.innerHTML = `<textarea rows="1" placeholder="내용 입력 · Enter 질문(비우면 설명) · Ctrl+Enter 주석 · 이미지 붙여넣기"></textarea>
+    const save = options.edit ? "지시 저장" : "지시";
+    box.innerHTML = `<textarea rows="1" placeholder="내용 입력 · Enter 질문(비우면 설명) · Ctrl+Enter ${save} · 이미지 붙여넣기"></textarea>
       <div class="images"></div>
       <div class="row"><span class="status"></span>
-        ${button("term", "설명 (빈 칸에서 Enter)")}${button("visual", "시각화")}${button("question", "질문 (Enter)")}${button("send", "")}${button("comment", "주석 (Ctrl+Enter)")}
+        ${button("term", "설명 (빈 칸에서 Enter)")}${button("visual", "시각화")}${button("question", "질문 (Enter)")}${button("send", "")}${button("comment", `${save} (Ctrl+Enter)`)}
       </div><div class="grip" title="크기 조절"></div>`;
     this.root.append(box);
     this.box = box;
@@ -129,14 +139,15 @@ export class Overlay {
       input.style.height = `${Math.min(input.scrollHeight + 2, 140)}px`;
       this.place();
     };
-    // Whether the 주석 written here goes out with the next question on the page.
-    let excluded = false;
+    // Whether the 지시 written here goes out with the next question on the page.
+    let excluded = options.edit?.excluded ?? false;
+    if (options.edit) input.value = options.edit.text;
     const toggle = box.querySelector<HTMLButtonElement>('button[data-kind="send"]') as HTMLButtonElement;
     const showToggle = () => {
       toggle.innerHTML = `<svg viewBox="0 0 24 24">${excluded ? ICONS.ban : ICONS.send}</svg>`;
       toggle.title = excluded
-        ? "다음 질문에서 제외: 이 주석은 해설 요청에 보내지 않는다. 누르면 포함"
-        : "다음 질문에 포함: 이 주석을 이 페이지의 다음 해설 요청에 함께 보낸다. 누르면 제외";
+        ? "다음 질문에서 제외: 이 지시는 해설 요청에 보내지 않는다. 누르면 포함"
+        : "다음 질문에 포함: 이 지시를 이 페이지의 다음 해설 요청에 함께 보낸다. 누르면 제외";
       toggle.classList.toggle("on", !excluded);
     };
     showToggle();
@@ -261,8 +272,11 @@ export class Overlay {
         } else ask(kind);
       });
     }
+    // An edited 지시 starts with its words, so the box fits them.
+    resize();
     this.place();
     input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
   }
 
   /** Closes the box; `notify` tells its owner, which forgets the selection. */
@@ -288,32 +302,65 @@ export class Overlay {
   }
 
   /**
-   * `next`: for an unsent 주석, whether it goes out with the next question, and the toggle that
-   * holds it back or lets it go.
+   * For a 지시: `next`, when unsent, whether it goes out with the next question and the toggle
+   * that holds it back or lets it go; `remove`, which the delete button calls on its second press.
+   * A 지시 opens for editing on click; other footnotes open in the side panel.
    */
   showTip(
     rect: DOMRect,
     title: string,
     body: string,
     onClick: () => void,
-    next?: { excluded: boolean; toggle: () => void },
+    instruction?: { next?: { excluded: boolean; toggle: () => void }; remove: () => void },
   ): void {
     this.hideTip();
     const tip = document.createElement("div");
     tip.className = "tip";
     const short = body.length > 400 ? `${body.slice(0, 400)}…` : body;
-    tip.innerHTML = `<div class="title"></div><div class="body"></div><div class="more">클릭하면 사이드패널에서 엽니다</div>`;
+    const more = instruction ? "클릭하면 고칩니다" : "클릭하면 사이드패널에서 엽니다";
+    tip.innerHTML = `<div class="title"></div><div class="body"></div><div class="more">${more}</div>`;
     (tip.querySelector(".title") as HTMLElement).textContent = title;
     (tip.querySelector(".body") as HTMLElement).textContent = short;
-    if (next) {
+    if (instruction) {
+      const { next, remove } = instruction;
       const row = document.createElement("div");
       row.className = "next";
-      row.innerHTML = `${button(next.excluded ? "ban" : "send", next.excluded ? "다음 질문에 포함 (지금: 제외)" : "다음 질문에서 제외 (지금: 포함)")}<span>${next.excluded ? "다음 질문에서 제외" : "다음 질문에 포함"}</span>`;
-      const toggle = row.querySelector("button") as HTMLButtonElement;
-      toggle.classList.toggle("on", !next.excluded);
-      toggle.addEventListener("click", (event) => {
+      if (next) {
+        row.innerHTML = `${button(next.excluded ? "ban" : "send", next.excluded ? "다음 질문에 포함 (지금: 제외)" : "다음 질문에서 제외 (지금: 포함)")}<span>${next.excluded ? "다음 질문에서 제외" : "다음 질문에 포함"}</span>`;
+        const toggle = row.querySelector("button") as HTMLButtonElement;
+        toggle.classList.toggle("on", !next.excluded);
+        toggle.addEventListener("click", (event) => {
+          event.stopPropagation();
+          next.toggle();
+        });
+      }
+      // Deleting takes a second press within a few seconds.
+      const spacer = document.createElement("span");
+      spacer.className = "spacer";
+      const hint = document.createElement("span");
+      hint.className = "armed";
+      row.append(spacer, hint);
+      row.insertAdjacentHTML("beforeend", button("trash", "지시 삭제 (두 번 눌러 삭제)"));
+      const trash = row.lastElementChild as HTMLButtonElement;
+      let armed: ReturnType<typeof setTimeout> | undefined;
+      const disarm = () => {
+        armed = undefined;
+        hint.textContent = "";
+        trash.classList.remove("danger");
+        trash.title = "지시 삭제 (두 번 눌러 삭제)";
+      };
+      trash.addEventListener("click", (event) => {
         event.stopPropagation();
-        next.toggle();
+        if (armed === undefined) {
+          hint.textContent = "한 번 더 누르면 삭제";
+          trash.classList.add("danger");
+          trash.title = "한 번 더 누르면 이 지시를 삭제";
+          armed = setTimeout(disarm, DELETE_ARM_MS);
+          return;
+        }
+        clearTimeout(armed);
+        disarm();
+        remove();
       });
       tip.prepend(row);
     }

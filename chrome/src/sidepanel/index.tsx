@@ -315,18 +315,23 @@ function NotesList({
   if (loading) return <div className="list empty-list">각주를 불러오는 중…</div>;
   if (notes.length === 0) return <div className="list empty-list">이 페이지에 단 각주가 없습니다.</div>;
   const answers = notes.filter((note) => !note.meta.comment);
-  const comments = notes.filter((note) => note.meta.comment);
+  // 지시 still to go come first; those already sent follow, muted, as in the plugin.
+  const comments = notes
+    .filter((note) => note.meta.comment)
+    .sort((a, b) => Number(a.meta.sent ?? false) - Number(b.meta.sent ?? false));
   const item = (note: Footnote) => {
     const { kind, subject } = noteTitle(note);
-    const passage = note.passage && note.passage !== subject.replace(/…$/, "") ? note.passage : null;
+    const sent = note.meta.comment === true && note.meta.sent === true;
+    const shown = note.passage && note.passage !== subject.replace(/…$/, "") ? note.passage : null;
+    const passage = sent ? `${shown ?? ""}${shown ? " · " : ""}보냄` : shown;
     return (
       <div key={note.label} className="item-row">
         <button
-          className={`item ${note.label === openLabel ? "open" : ""}`}
+          className={`item ${note.label === openLabel ? "open" : ""} ${sent ? "sent" : ""}`}
           onClick={() => (note.label === openLabel ? send({ type: "message.close" }) : send({ type: "note.open", label: note.label }))}
         >
-          <span className="kind" title={kind}>
-            {KIND_ICON[kind] ?? "•"}
+          <span className="kind" title={sent ? "보낸 지시" : kind}>
+            {sent ? "✓" : (KIND_ICON[kind] ?? "•")}
           </span>
           <span className="text">
             <span className="subject">{subject}</span>
@@ -340,7 +345,7 @@ function NotesList({
   return (
     <div className="list" ref={scroll.ref} onScroll={scroll.onScroll}>
       {answers.map(item)}
-      {comments.length > 0 && <div className="group">주석</div>}
+      {comments.length > 0 && <div className="group">지시</div>}
       {comments.map(item)}
     </div>
   );
@@ -348,7 +353,7 @@ function NotesList({
 
 function MessageArea({ state, notes, send }: { state: PanelState; notes: Footnote[]; send: Send }) {
   const message = state.message;
-  // Each footnote (질문, 주석, …) keeps its own position; a request not on one shares the page's.
+  // Each footnote (질문, 지시, …) keeps its own position; a request not on one shares the page's.
   const scroll = useRememberedScroll(`${state.page?.url ?? ""}\nmessage\n${message?.note ?? ""}`, !!message);
   if (!message) return <div className="message empty">드래그해 묻거나, 위 목록에서 각주를 고르세요.</div>;
   const note = message.note ? notes.find((n) => n.label === message.note) : undefined;
@@ -476,8 +481,8 @@ function NoteView({ note, send }: { note: Footnote; send: Send }) {
 }
 
 /**
- * For a 주석 not yet sent: whether it goes out with the next question on the page (the plugin's
- * 지시 go with the next message the same way). Nothing for other footnotes.
+ * For a 지시 not yet sent: whether it goes out with the next question on the page (the plugin's
+ * 지시 on an agent answer go with the next message the same way). Nothing for other footnotes.
  */
 function NextQuestionToggle({ note, send }: { note: Footnote; send: Send }) {
   if (!note.meta.comment || !note.meta.anchor || note.meta.sent) return null;

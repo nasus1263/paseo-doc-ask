@@ -291,8 +291,17 @@ chrome.runtime.onMessage.addListener((request: ContentRequest, sender, respond) 
       openPanel(tabId);
       pages.get(request.url).openNote(request.label);
       return false;
+    case "comment.edit":
+      void pages
+        .get(request.url)
+        .editComment(request.label, request.comment, request.excluded, request.images)
+        .then((error) => respond({ error }));
+      return true;
     case "note.exclude":
       void pages.get(request.url).toggleExcluded(request.label);
+      return false;
+    case "note.delete":
+      void pages.get(request.url).removeNote(request.label);
       return false;
   }
   return false;

@@ -359,7 +359,7 @@ export function annotate(
   label: string,
   subject: string,
   answer: string,
-  options: { comment?: boolean; images?: string[] } = {},
+  options: { comment?: boolean; excluded?: boolean; images?: string[] } = {},
 ): { doc: string; comments: string; id: string; replaced: string[] } {
   // A reader's comment keeps the annotations it overlaps. Highlights cannot nest, so an
   // overlapping comment gets only its reference.
@@ -384,7 +384,11 @@ export function annotate(
       : doc.slice(0, offset) + ref + doc.slice(offset);
   const plain = buildFootnote(id, label, subject, answer);
   const definition = options.comment
-    ? (setNoteMeta(plain, id, { comment: true, ...(options.images?.length ? { images: options.images } : {}) }) ?? plain)
+    ? (setNoteMeta(plain, id, {
+        comment: true,
+        ...(options.excluded ? { excluded: true } : {}),
+        ...(options.images?.length ? { images: options.images } : {}),
+      }) ?? plain)
     : plain;
   const existing = comments.replace(/\s+$/, "");
   return {
@@ -882,10 +886,12 @@ export function prepareFootnotes(
               const n = linked ? numberOf(markLabel) : null;
               // A reader's instruction is painted like in an agent answer: pink, not yellow.
               const instruction = linked && definitions.get(markLabel)?.meta.comment === true;
+              const sent = instruction && definitions.get(markLabel)?.meta.sent === true;
               marks.push({
                 text: restore(marked.replace(INNER_REFERENCE, "")),
                 number: n,
                 ...(instruction ? { comment: true } : {}),
+                ...(sent ? { sent: true } : {}),
               });
               const shown = instruction ? COMMENT_OPEN + inner + COMMENT_CLOSE : MARK_OPEN + inner + MARK_CLOSE;
               // A linked highlight shows no number: hovering or clicking it opens the footnote.

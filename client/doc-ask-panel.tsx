@@ -33,6 +33,7 @@ import {
   type NoteMeta,
   prepareFootnotes,
   removeFootnote,
+  replaceFootnoteBody,
   setNoteMeta,
   toggledBookmark,
   markFollowUps,
@@ -56,7 +57,7 @@ import {
 } from "./web";
 import { stepMatch } from "../shared/search";
 import { onJumpRequest, takeJump } from "./jumps";
-import { SelectionComposer, useSelectionDraft } from "./selection-composer";
+import { type SelectionDraft, SelectionComposer, useSelectionDraft } from "./selection-composer";
 import { IconButton } from "./controls";
 import { NoteTitle, TitledUnit } from "./note-title";
 import { textareaKeys } from "./textarea-keys";
@@ -104,6 +105,9 @@ interface AskRequest {
   images?: string[];
 }
 
+
+/** What the selection box starts from to edit an instruction. */
+type CommentDraft = Pick<SelectionDraft, "initial" | "editLabel" | "excluded" | "images">;
 
 const MODE_LABEL: Record<AskMode, string> = { term: "설명", question: "질문", visual: "시각화" };
 const TOOLTIP_WIDTH = 380;
@@ -221,6 +225,44 @@ function DocAskViewer(props: PluginFilePanelProps) {
     [file, hasCommentFile, loadComments, show, writeComments],
   );
 
+  /**
+   * Rewrites the definitions of footnotes `labels` with `change`, each in whichever file defines
+   * it. Returns a failure message, or null when saved.
+   */
+  const updateNotes = useCallback(
+    async (
+      labels: readonly string[],
+      change: (text: string, label: string, meta: NoteMeta) => string | null,
+    ): Promise<string | null> => {
+      try {
+        const [latest, latestComments] = await Promise.all([file.readText(), loadComments()]);
+        let doc = latest;
+        let notes = latestComments;
+        for (const label of labels) {
+          const inComments = hasCommentFile && definesFootnote(notes, label);
+          const meta = notesRef.current.find((n) => n.label === label)?.meta ?? {};
+          const next = change(inComments ? notes : doc, label, meta);
+          if (next === null) return "이 각주를 찾지 못했습니다.";
+          if (inComments) notes = next;
+          else doc = next;
+        }
+        if (notes !== latestComments) {
+          const { status } = await writeComments({ path: file.path, text: notes, base: latestComments });
+          if (status === "conflict") return "저장 실패: 주석 파일이 그사이 변경되었습니다. 다시 시도해 주세요.";
+          setComments(notes);
+        }
+        if (doc !== latest) {
+          await file.writeText(doc);
+          show(doc);
+        }
+        return null;
+      } catch (cause) {
+        return writeFailure(cause);
+      }
+    },
+    [file, hasCommentFile, loadComments, show, writeComments],
+  );
+
   const ask = useCallback(
     async ({ anchor, mode, question, images }: AskRequest) => {
       // Requests run together; the side panel shows the newest, older ones report by toast.
@@ -244,6 +286,13 @@ function DocAskViewer(props: PluginFilePanelProps) {
           current?.kind === "pending" && current.title === title ? { ...current, answer: draft } : current,
         );
       });
+      // The reader's instructions still to go ride with this question, as in an agent conversation.
+      const outgoing = notesRef.current.filter((n) => n.meta.comment && !n.meta.sent && !n.meta.excluded);
+      const readerNotes = outgoing.map((n) => ({
+        quote: n.passage ?? splitTitle(splitFollowUps(n.content)[0] ?? "")?.subject ?? "",
+        comment: commentBody(n),
+        ...(n.meta.images?.length ? { images: n.meta.images } : {}),
+      }));
       let answer: string;
       try {
         ({ answer } = await explain({
@@ -256,6 +305,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
           context: note === undefined ? undefined : notesRef.current.find((n) => n.label === note)?.content,
           passage: note === undefined ? undefined : notesRef.current.find((n) => n.label === note)?.passage,
           requestId,
+          ...(readerNotes.length ? { readerNotes } : {}),
           ...(images?.length ? { images } : {}),
         }));
       } catch (cause) {
@@ -315,8 +365,19 @@ function DocAskViewer(props: PluginFilePanelProps) {
           note: annotated.id,
         };
       };
+      // Once the answer is kept, the instructions that went with it count as sent.
+      const saveAndMark = async (): Promise<Message> => {
+        const outcome = await save();
+        if (outcome.kind !== "saved" || outgoing.length === 0) return outcome;
+        const failure = await updateNotes(
+          outgoing.map((n) => n.label),
+          (text, id, meta) => setNoteMeta(text, id, { ...meta, sent: true }),
+        );
+        if (failure) toast.error(`보낸 지시를 표시하지 못했습니다. ${failure}`);
+        return outcome;
+      };
       // Answers are saved one at a time, so two arriving together do not overwrite each other.
-      const saved = saving.current.then(save);
+      const saved = saving.current.then(saveAndMark);
       saving.current = saved.catch(() => undefined);
       try {
         report(await saved);
@@ -324,15 +385,16 @@ function DocAskViewer(props: PluginFilePanelProps) {
         report(failed(`저장 실패: ${messageOf(cause)}`));
       }
     },
-    [explain, file, hasCommentFile, loadComments, saveAnnotated, show, showSidePanel, toast, workspaceId, writeComments],
+    [explain, file, hasCommentFile, loadComments, saveAnnotated, show, showSidePanel, toast, updateNotes, workspaceId, writeComments],
   );
 
   /**
-   * Saves the reader's own comment on a selection as a footnote. Nothing goes to the AI, and
-   * existing footnotes are kept. Resolves true when saved; failures show as toasts.
+   * Saves the reader's instruction (지시) on a selection as a footnote. Nothing goes to the AI
+   * now: unless `excluded`, it goes out with the next question on this document. Existing
+   * footnotes are kept. Resolves true when saved; failures show as toasts.
    */
   const addComment = useCallback(
-    async (anchor: Anchor, comment: string, images: string[] = []): Promise<boolean> => {
+    async (anchor: Anchor, comment: string, excluded: boolean, images: string[] = []): Promise<boolean> => {
       try {
         const [latest, latestComments] = await Promise.all([file.readText(), loadComments()]);
         const at =
@@ -345,13 +407,13 @@ function DocAskViewer(props: PluginFilePanelProps) {
           toast.error("선택한 부분을 원문에서 찾지 못했습니다.");
           return false;
         }
-        const annotated = annotate(latest, latestComments, at, "주석", anchor.text, comment, { comment: true, images });
+        const annotated = annotate(latest, latestComments, at, "지시", anchor.text, comment, { comment: true, excluded, images });
         const failure = await saveAnnotated(latest, latestComments, annotated);
         if (failure) {
           toast.error(failure);
           return false;
         }
-        toast.show("주석을 달았습니다.", { variant: "success" });
+        toast.show("지시를 달았습니다.", { variant: "success" });
         return true;
       } catch (cause) {
         toast.error(`저장 실패: ${messageOf(cause)}`);
@@ -369,40 +431,36 @@ function DocAskViewer(props: PluginFilePanelProps) {
   const openNote = useCallback((number: number) => {
     const note = notesRef.current.find((n) => n.number === number);
     if (!note) return;
-    setMessage({ kind: "note", title: "", status: `각주 ${number}`, answer: null, note: note.label });
+    const status = note.meta.comment ? "지시" : `각주 ${number}`;
+    setMessage({ kind: "note", title: "", status, answer: null, note: note.label });
     showSidePanel();
   }, [showSidePanel]);
 
   /** Rewrites footnote `label`'s bookmark and memo in whichever file defines it. */
   const updateMeta = useCallback(
     async (label: string, change: (meta: NoteMeta) => NoteMeta) => {
-      try {
-        const [latest, latestComments] = await Promise.all([file.readText(), loadComments()]);
-        const inComments = hasCommentFile && definesFootnote(latestComments, label);
-        const current = notesRef.current.find((n) => n.label === label)?.meta ?? {};
-        const next = setNoteMeta(inComments ? latestComments : latest, label, change(current));
-        if (next === null) {
-          toast.error("이 각주를 찾지 못했습니다.");
-          return false;
-        }
-        if (inComments) {
-          const { status } = await writeComments({ path: file.path, text: next, base: latestComments });
-          if (status === "conflict") {
-            toast.error("저장 실패: 주석 파일이 그사이 변경되었습니다. 다시 시도해 주세요.");
-            return false;
-          }
-          setComments(next);
-        } else {
-          await file.writeText(next);
-          show(next);
-        }
-        return true;
-      } catch (cause) {
-        toast.error(writeFailure(cause));
-        return false;
-      }
+      const failure = await updateNotes([label], (text, id, meta) => setNoteMeta(text, id, change(meta)));
+      if (failure) toast.error(failure);
+      return failure === null;
     },
-    [file, hasCommentFile, loadComments, show, toast, writeComments],
+    [toast, updateNotes],
+  );
+
+  /**
+   * Rewrites the reader's instruction `label`. An edited instruction counts as unsent again, so
+   * the new wording goes out with the next question.
+   */
+  const editComment = useCallback(
+    async (label: string, comment: string, excluded: boolean, images: string[]) => {
+      const failure = await updateNotes([label], (text, id, meta) => {
+        const edited = replaceFootnoteBody(text, id, comment);
+        return edited === null ? null : setNoteMeta(edited, id, { ...meta, sent: false, excluded, images });
+      });
+      if (failure) toast.error(failure);
+      else toast.show("지시를 고쳤습니다.", { variant: "success" });
+      return failure === null;
+    },
+    [toast, updateNotes],
   );
   const [memoLabel, setMemoLabel] = useState<string | null>(null);
   const [deleteLabel, setDeleteLabel] = useState<string | null>(null);
@@ -487,6 +545,15 @@ function DocAskViewer(props: PluginFilePanelProps) {
       }, 300);
     });
   }, [file, jumpTo]);
+
+  /** What the selection box starts from to edit instruction `number`; null for other footnotes. */
+  const commentDraft = useCallback((number: number): CommentDraft | null => {
+    const note = notesRef.current.find((n) => n.number === number);
+    if (!note?.meta.comment) return null;
+    return { initial: commentBody(note), editLabel: note.label, excluded: note.meta.excluded ?? false, images: note.meta.images };
+  }, []);
+  /** Opens instruction `number` for editing in the preview; false when it cannot. */
+  const editRef = useRef<((number: number) => boolean) | null>(null);
 
   /** 설명 or 질문 on a selection; `text` typed in the selection box is the request or question. */
   const onAction = useCallback(
@@ -575,6 +642,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
     ask: (selection, mode, question, images) =>
       onAction({ view: "note", text: selection.text, label: selection.label, whole: selection.whole }, mode, question, images),
     toggleBookmark: (label) => void updateMeta(label, toggledBookmark),
+    toggleExcluded: (label) => void updateMeta(label, (meta) => ({ ...meta, excluded: !meta.excluded })),
     editMemo: setMemoLabel,
     deleteNote: setDeleteLabel,
     openNote: jumpTo,
@@ -584,6 +652,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
     () => ({
       ask: (selection, mode, question, images) => actionsRef.current?.ask(selection, mode, question, images),
       toggleBookmark: (label) => actionsRef.current?.toggleBookmark(label),
+      toggleExcluded: (label) => actionsRef.current?.toggleExcluded?.(label),
       editMemo: (label) => actionsRef.current?.editMemo(label),
       deleteNote: (label) => actionsRef.current?.deleteNote(label),
       openNote: (label) => actionsRef.current?.openNote(label),
@@ -672,6 +741,9 @@ function DocAskViewer(props: PluginFilePanelProps) {
           revealRef={revealRef}
           onAction={onAction}
           onComment={addComment}
+          onEditComment={editComment}
+          commentDraft={commentDraft}
+          editRef={editRef}
           search={search}
           onSearchCount={setSearchCount}
         />
@@ -683,14 +755,22 @@ function DocAskViewer(props: PluginFilePanelProps) {
           hover={hover}
           note={hoveredNote}
           theme={theme}
+          nextLabel="다음 질문"
           onOpen={() => {
-            openNote(hover.number);
+            // An instruction opens for editing where it is; other footnotes in the side panel.
+            if (!editRef.current?.(hover.number)) openNote(hover.number);
             overTip.current = false;
             setHover(null);
           }}
           onHoverChange={(over) => {
             overTip.current = over;
             if (!over) setHover(null);
+          }}
+          onToggleExcluded={(label) => void updateMeta(label, (meta) => ({ ...meta, excluded: !meta.excluded }))}
+          onDelete={(label) => {
+            overTip.current = false;
+            setHover(null);
+            void deleteNote(label);
           }}
         />
       ) : null}
@@ -751,7 +831,12 @@ interface PreviewProps {
   /** Receives the preview's reveal function while it is mounted. */
   revealRef: MutableRefObject<((number: number) => Promise<boolean>) | null>;
   onAction: (anchor: Anchor, mode: AskMode, text?: string, images?: string[]) => void;
-  onComment: (anchor: Anchor, comment: string, images: string[]) => Promise<boolean>;
+  onComment: (anchor: Anchor, comment: string, excluded: boolean, images: string[]) => Promise<boolean>;
+  onEditComment: (label: string, comment: string, excluded: boolean, images: string[]) => Promise<boolean>;
+  /** What editing footnote `number` starts from; null when it is not an instruction. */
+  commentDraft: (number: number) => CommentDraft | null;
+  /** Receives the preview's function that opens an instruction for editing. */
+  editRef: MutableRefObject<((number: number) => boolean) | null>;
   search: SearchRequest;
   onSearchCount: (count: number) => void;
 }
@@ -773,34 +858,50 @@ function PreviewView({
   revealRef,
   onAction,
   onComment,
+  onEditComment,
+  commentDraft,
+  editRef,
   search,
   onSearchCount,
 }: PreviewProps) {
   const content = useRef<View>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const tempTarget = useMemo(() => ({ file: `doc:${documentPath}`, scope: "" }), [documentPath]);
-  const { draft, close, focused, typed, attached } = useSelectionDraft(content, tempTarget);
+  const { draft, close, focused, typed, attached, open } = useSelectionDraft(content, tempTarget);
   const decorations = useRef<ReturnType<typeof decoratePreview> | null>(null);
   const onHoverRef = useRef(onHover);
   onHoverRef.current = onHover;
   const onOpenRef = useRef(onOpenNote);
   onOpenRef.current = onOpenNote;
+  // Clicking an instruction opens it for editing where it is, as on an agent answer.
+  const editNumber = useRef<(number: number, point?: { x: number; y: number }) => boolean>(() => false);
+  editNumber.current = (number, point) => {
+    const start = commentDraft(number);
+    const selection = start ? decorations.current?.selectionOf(number, point) : null;
+    if (!start || !selection) return false;
+    open({ ...selection, ...start });
+    return true;
+  };
 
   useEffect(() => {
     decorations.current = decoratePreview(
       content.current,
       overlay.current,
       (hover) => onHoverRef.current(hover),
-      (number) => onOpenRef.current(number),
+      (number, point) => {
+        if (!editNumber.current(number, point)) onOpenRef.current(number);
+      },
     );
     revealRef.current = (number) => decorations.current?.reveal(number) ?? Promise.resolve(false);
+    editRef.current = (number) => editNumber.current(number);
     return () => {
       revealRef.current = null;
+      editRef.current = null;
       decorations.current?.dispose();
       decorations.current = null;
       onHoverRef.current(null);
     };
-  }, [overlay, revealRef]);
+  }, [overlay, revealRef, editRef]);
   useEffect(() => {
     decorations.current?.setMarks(marks);
   }, [marks]);
@@ -844,10 +945,14 @@ function PreviewView({
               theme={theme}
               containerWidth={size.width}
               containerHeight={size.height}
+              commentLabel="지시"
+              nextMessageToggle
+              nextLabel="다음 질문"
               onClose={close}
-              onComment={async (comment, { images }) => {
+              onComment={async (comment, { excluded, images }) => {
+                if (draft.editLabel) return onEditComment(draft.editLabel, comment, excluded, images);
                 const picked = anchor();
-                return picked ? onComment(picked, comment, images) : false;
+                return picked ? onComment(picked, comment, excluded, images) : false;
               }}
               onAsk={(mode, typed, images) => {
                 const picked = anchor();
@@ -871,6 +976,7 @@ export function FootnoteTooltip({
   onHoverChange,
   onToggleExcluded,
   onDelete,
+  nextLabel = "다음 메시지",
 }: {
   hover: FootnoteHover;
   note: Footnote;
@@ -887,6 +993,8 @@ export function FootnoteTooltip({
   onToggleExcluded?: (label: string) => void;
   /** For an instruction: removes it at once; the button asks for a second press first. */
   onDelete?: (label: string) => void;
+  /** What an instruction goes out with: "다음 메시지" in a conversation, "다음 질문" on a document. */
+  nextLabel?: string;
 }) {
   // Moving onto a button inside reads as leaving the tooltip; a leave waits a moment and is
   // dropped if the pointer is still over the tooltip or one of its buttons.
@@ -917,7 +1025,7 @@ export function FootnoteTooltip({
     const timer = setTimeout(() => setArmed(false), DELETE_ARM_MS);
     return () => clearTimeout(timer);
   }, [armed]);
-  const instruction = note.meta.comment === true && note.meta.anchor !== undefined;
+  const instruction = note.meta.comment === true;
   const canToggle = instruction && !note.meta.sent && onToggleExcluded !== undefined;
   const canDelete = instruction && onDelete !== undefined;
   const width = Math.min(TOOLTIP_WIDTH, hover.width - 16);
@@ -953,7 +1061,7 @@ export function FootnoteTooltip({
         {canToggle ? (
           <IconButton
             icon={note.meta.excluded ? "Ban" : "Send"}
-            label={note.meta.excluded ? "다음 메시지에서 제외됨. 누르면 포함" : "다음 메시지에 포함됨. 누르면 제외"}
+            label={note.meta.excluded ? `${nextLabel}에서 제외됨. 누르면 포함` : `${nextLabel}에 포함됨. 누르면 제외`}
             theme={theme}
             align="right"
             color={note.meta.excluded ? theme.colors.foregroundMuted : theme.colors.accent}
@@ -1699,10 +1807,12 @@ export function NoteDetail({
               onPress={() => onToggleBookmark(note.label)}
             />
             <IconButton icon="StickyNote" label="메모 편집" theme={theme} onPress={() => onEditMemo(note.label)} />
-            {onToggleExcluded && note.meta.comment && note.meta.anchor && !note.meta.sent ? (
+            {onToggleExcluded && note.meta.comment && !note.meta.sent ? (
               <IconButton
                 icon={note.meta.excluded ? "Ban" : "Send"}
-                label={note.meta.excluded ? "다음 메시지에 포함 (지금: 제외)" : "다음 메시지에서 제외 (지금: 포함)"}
+                // A conversation's instructions carry an anchor and go with the next message; a
+                // document's go with the next question.
+                label={`${note.meta.anchor ? "다음 메시지" : "다음 질문"}${note.meta.excluded ? "에 포함 (지금: 제외)" : "에서 제외 (지금: 포함)"}`}
                 theme={theme}
                 color={note.meta.excluded ? theme.colors.foregroundMuted : theme.colors.accent}
                 onPress={() => onToggleExcluded(note.label)}
@@ -1908,6 +2018,12 @@ function NativePreview({ file, theme, layout }: PluginFilePanelProps) {
 
 export function DocAskPanel(props: PluginFilePanelProps) {
   return props.layout.platform === "web" ? <DocAskViewer {...props} /> : <NativePreview {...props} />;
+}
+
+/** The words of the reader's instruction, without its title and follow-ups. */
+function commentBody(note: Footnote): string {
+  const first = splitFollowUps(note.content)[0] ?? "";
+  return (splitTitle(first)?.body ?? first).trim();
 }
 
 function messageOf(cause: unknown): string {
