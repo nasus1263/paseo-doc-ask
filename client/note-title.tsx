@@ -104,24 +104,44 @@ export function TitledUnit({
   children,
   onPressTitle,
   titleHint,
+  trailing,
 }: {
   unit: string;
   theme: Theme;
   children: (body: string) => ReactNode;
   onPressTitle?: () => void;
   titleHint?: string;
+  /** Drawn at the right end of the title line, such as buttons; above the unit when it has no title. */
+  trailing?: ReactNode;
 }) {
   const titled = splitTitle(unit);
-  if (!titled) return <>{children(unit)}</>;
+  if (!titled) {
+    return trailing ? (
+      <View style={{ gap: 6 }}>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>{trailing}</View>
+        {children(unit)}
+      </View>
+    ) : (
+      <>{children(unit)}</>
+    );
+  }
   const title = <NoteTitle kind={titled.kind} subject={titled.subject} theme={theme} expandable />;
+  const line = onPressTitle ? (
+    <Pressable accessibilityRole="link" accessibilityLabel={titleHint} onPress={onPressTitle}>
+      {title}
+    </Pressable>
+  ) : (
+    title
+  );
   return (
     <View style={{ gap: 6 }}>
-      {onPressTitle ? (
-        <Pressable accessibilityRole="link" accessibilityLabel={titleHint} onPress={onPressTitle}>
-          {title}
-        </Pressable>
+      {trailing ? (
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 4 }}>
+          <View style={{ flex: 1, minWidth: 0, paddingTop: 4 }}>{line}</View>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>{trailing}</View>
+        </View>
       ) : (
-        title
+        line
       )}
       {titled.body.trim() ? children(titled.body) : null}
     </View>

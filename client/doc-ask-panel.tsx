@@ -947,6 +947,37 @@ export function FootnoteTooltip({
     }),
     [theme],
   );
+  const buttons =
+    canToggle || canDelete ? (
+      <>
+        {canToggle ? (
+          <IconButton
+            icon={note.meta.excluded ? "Ban" : "Send"}
+            label={note.meta.excluded ? "다음 메시지에서 제외됨. 누르면 포함" : "다음 메시지에 포함됨. 누르면 제외"}
+            theme={theme}
+            align="right"
+            color={note.meta.excluded ? theme.colors.foregroundMuted : theme.colors.accent}
+            onPress={() => onToggleExcluded?.(note.label)}
+            onHoverChange={buttonHover}
+          />
+        ) : null}
+        {canDelete ? (
+          <IconButton
+            icon="Trash2"
+            label={armed ? "한 번 더 누르면 이 지시를 삭제" : "지시 삭제 (두 번 눌러 삭제)"}
+            theme={theme}
+            align="right"
+            color={armed ? theme.colors.statusDanger : theme.colors.foregroundMuted}
+            onPress={() => {
+              if (!armed) return setArmed(true);
+              setArmed(false);
+              onDelete?.(note.label);
+            }}
+            onHoverChange={buttonHover}
+          />
+        ) : null}
+      </>
+    ) : undefined;
   return (
     <Pressable
       accessibilityRole="button"
@@ -957,57 +988,22 @@ export function FootnoteTooltip({
       onHoverOut={leave}
     >
       <ScrollView contentContainerStyle={{ padding: 12, gap: 6 }}>
-        {canToggle || canDelete ? (
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            {canToggle ? (
-              <IconButton
-                icon={note.meta.excluded ? "Ban" : "Send"}
-                label={
-                  note.meta.excluded
-                    ? "다음 메시지에서 제외됨. 누르면 포함"
-                    : "다음 메시지에 포함됨. 누르면 제외"
-                }
-                theme={theme}
-                align="left"
-                color={note.meta.excluded ? theme.colors.foregroundMuted : theme.colors.accent}
-                onPress={() => onToggleExcluded?.(note.label)}
-                onHoverChange={buttonHover}
-              />
-            ) : (
-              <View />
-            )}
-            {canDelete ? (
-              <IconButton
-                icon="Trash2"
-                label={armed ? "한 번 더 누르면 이 지시를 삭제" : "지시 삭제 (두 번 눌러 삭제)"}
-                theme={theme}
-                align="right"
-                color={armed ? theme.colors.statusDanger : theme.colors.foregroundMuted}
-                onPress={() => {
-                  if (!armed) return setArmed(true);
-                  setArmed(false);
-                  onDelete?.(note.label);
-                }}
-                onHoverChange={buttonHover}
-              />
-            ) : null}
-          </View>
-        ) : null}
-        {armed ? (
-          <Text style={{ color: theme.colors.statusDanger, fontSize: 12, textAlign: "right" }}>
-            한 번 더 누르면 삭제됩니다
-          </Text>
-        ) : null}
         {note.meta.memo ? (
           <Text style={{ color: theme.colors.foregroundMuted }} numberOfLines={3}>
             메모: {note.meta.memo}
           </Text>
         ) : null}
         {splitFollowUps(note.content).map((unit, i) => (
-          <TitledUnit key={i} unit={unit} theme={theme}>
+          // The instruction's buttons sit at the right end of its title line.
+          <TitledUnit key={i} unit={unit} theme={theme} trailing={i === 0 ? buttons : undefined}>
             {(body) => <Markdown>{body}</Markdown>}
           </TitledUnit>
         ))}
+        {armed ? (
+          <Text style={{ color: theme.colors.statusDanger, fontSize: 12, textAlign: "right" }}>
+            한 번 더 누르면 삭제됩니다
+          </Text>
+        ) : null}
       </ScrollView>
     </Pressable>
   );
