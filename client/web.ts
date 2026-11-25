@@ -981,11 +981,18 @@ export function watchSelection(
   };
 }
 
-/** Stops presses on `node` from clearing the page selection. Returns the cleanup. */
+/**
+ * Stops presses on `node` from clearing the page selection. Presses in a text field inside go
+ * through, so a click still places its caret. Returns the cleanup.
+ */
 export function keepSelectionOnPress(node: unknown): () => void {
   if (Platform.OS !== "web" || !node) return () => {};
   const element = node as DomElement;
-  const prevent: DomListener = (event) => event.preventDefault();
+  const prevent: DomListener = (event) => {
+    const target = event.target as { closest?: (selector: string) => unknown } | null;
+    if (target?.closest?.("textarea, input, [contenteditable='true']")) return;
+    event.preventDefault();
+  };
   element.addEventListener("mousedown", prevent);
   return () => element.removeEventListener("mousedown", prevent);
 }
