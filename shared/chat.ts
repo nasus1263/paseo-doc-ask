@@ -141,13 +141,12 @@ function directiveEntryOf(note: Footnote, answers: ReadonlyMap<string, AnswerInf
 export const directivesAttachmentType = "doc-ask-directives";
 
 /**
- * Whether the instructions chip left the composer with a message. Sending empties the text and
- * the attachments together; taking the chip off leaves the text. Null when the text was empty
- * already, so the composer cannot tell.
+ * True when the instructions chip left the composer together with the text typed there: the
+ * message went out. Otherwise null: Paseo may clear the attachments before the text when it
+ * sends, so text still in place does not mean the reader took the chip off; the timeline tells.
  */
-export function chipLeftWithMessage(promptBefore: string, promptAfter: string): boolean | null {
-  if (!promptBefore.trim()) return null;
-  return !promptAfter.trim();
+export function chipLeftWithMessage(promptBefore: string, promptAfter: string): true | null {
+  return promptBefore.trim() !== "" && promptAfter.trim() === "" ? true : null;
 }
 
 /**

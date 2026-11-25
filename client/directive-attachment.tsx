@@ -21,10 +21,10 @@ import { CHIP_PANEL_ID, type ChipHit, type PillHover, type PillItem, watchAttach
  * instructions and the "지시 포함" switch, and stays off a slash command.
  *
  * Paseo clears the composer's attachments when the message goes out, and also when the reader
- * takes the chip off. A chip that left with text that left too went out; one that left the text
- * behind was taken off. With no text either way, the agent's timeline tells: a new user message
- * means it went out. Instructions that went out are marked sent; a chip taken off stays off until
- * the instructions change.
+ * takes the chip off. A chip that left with the text typed there went out. Otherwise, since Paseo
+ * may clear the attachments before the text when it sends, the agent's timeline tells: a new user
+ * message within a few seconds means it went out. Instructions that went out are marked sent; a
+ * chip taken off stays off until the instructions change.
  */
 
 interface Attached {
@@ -56,7 +56,7 @@ function agentOfChip(item: PillItem): string | null {
 }
 
 /** How long after a chip left the timeline is read for the message it went with. */
-const CHECK_DELAYS_MS = [300, 1000, 2500];
+const CHECK_DELAYS_MS = [300, 1000, 2500, 5000];
 
 const states = new Map<string, AgentState>();
 const listeners = new Set<() => void>();
@@ -73,15 +73,17 @@ function notify(): void {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Decides where chip `left` went: marks its instructions sent, or keeps it off. */
-async function settle(agentId: string, left: Attached, withMessage: boolean | null): Promise<void> {
+/**
+ * Decides where chip `left` went: marks its instructions sent, or keeps it off. `withMessage`
+ * true settles it at once; otherwise a new user message in the timeline means it went out.
+ */
+async function settle(agentId: string, left: Attached, withMessage: true | null): Promise<void> {
   const state = stateOf(agentId);
   state.settling = true;
   try {
-    let sent = withMessage;
-    if (sent === null) {
+    let sent = withMessage === true;
+    if (!sent) {
       const before = await left.baseline.catch(() => null);
-      sent = false;
       for (const delay of CHECK_DELAYS_MS) {
         await sleep(delay);
         const now = await lastUserMessage(agentId).catch(() => before);
