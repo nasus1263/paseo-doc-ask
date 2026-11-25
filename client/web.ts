@@ -1399,8 +1399,6 @@ export function showTooltip(
   label: string,
   theme: PluginFilePanelProps["theme"],
   align: "left" | "right",
-  /** Keeps the label's line breaks, in a wider bubble. */
-  multiline = false,
 ): void {
   if (Platform.OS !== "web" || !anchor) return;
   const doc = document as unknown as {
@@ -1417,7 +1415,7 @@ export function showTooltip(
     position: "fixed",
     zIndex: "2147483647",
     pointerEvents: "none",
-    maxWidth: multiline ? "420px" : "260px",
+    maxWidth: "260px",
     padding: "4px 8px",
     borderRadius: "6px",
     border: `1px solid ${c.border}`,
@@ -1425,7 +1423,7 @@ export function showTooltip(
     color: c.foreground,
     font: '12px/16px system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif',
     boxShadow: "0 2px 8px rgba(0,0,0,0.18)",
-    whiteSpace: multiline ? "pre-wrap" : "normal",
+    whiteSpace: "normal",
     left: "0px",
     top: "0px",
     visibility: "hidden",
@@ -1450,11 +1448,11 @@ export function hideTooltip(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Tooltips on composer attachment chips
+// Hovering composer attachment chips
 //
-// WARNING: fragile by design. Paseo's attachment chip takes no tooltip from plugins, so this
-// finds the chip by its test id and reads the attachment from the React props above it, both
-// checked against Paseo 0.17.4. A release that renames them only loses the tooltip.
+// WARNING: fragile by design. Paseo's attachment chip takes no tooltip or press from plugins, so
+// this finds the chip by its test id and reads the attachment from the React props above it,
+// both checked against Paseo 0.17.4. A release that renames them only loses the chip's panel.
 
 const ATTACHMENT_PILL = '[data-testid="composer-plugin-resource-attachment-pill"]';
 const ATTACHMENT_DEPTH = 30;
@@ -1484,60 +1482,69 @@ function pillItem(element: unknown): PillItem | null {
   return null;
 }
 
-let pillWatchers = 0;
-let pillTheme: PluginFilePanelProps["theme"] | null = null;
-let describePill: (item: PillItem) => string | null = () => null;
-let stopPillWatch: (() => void) | null = null;
+/** A chip the pointer came onto, and where it is in the window. */
+export interface PillHover {
+  /** New for each time the pointer comes onto a chip, so what opens for it starts fresh. */
+  seq: number;
+  item: PillItem;
+  rect: { left: number; top: number; right: number; bottom: number };
+}
+
+/** The test id of the panel a chip opens; the pointer on it keeps it open. */
+export const CHIP_PANEL_ID = "doc-ask-chip-panel";
+/** How long the panel stays after the pointer left both the chip and the panel. */
+const CHIP_PANEL_CLOSE_MS = 250;
+let pillHoverSeq = 0;
 
 /**
- * Shows what `describe` says of a chip in the composer while the pointer is on it. Every caller
- * shares one listener, and the latest `theme` colors the tooltip. Returns the release; a no-op
- * off the web.
+ * Calls `onChange` when the pointer comes onto a composer chip that `accept`s its item, and with
+ * null once it has left both that chip and the panel it opened (test id `CHIP_PANEL_ID`), or on
+ * a press elsewhere. Returns the cleanup; a no-op off the web.
  */
-export function watchAttachmentTooltips(
-  describe: (item: PillItem) => string | null,
-  theme: PluginFilePanelProps["theme"],
+export function watchAttachmentHover(
+  accept: (item: PillItem) => boolean,
+  onChange: (hover: PillHover | null) => void,
 ): () => void {
   if (Platform.OS !== "web") return () => {};
-  describePill = describe;
-  pillTheme = theme;
-  pillWatchers += 1;
-  if (!stopPillWatch) {
-    let shown: unknown = null;
-    const onOver: DomListener = (event) => {
-      const target = event.target as { closest?: (selector: string) => unknown } | null;
-      const pill = target?.closest?.(ATTACHMENT_PILL) ?? null;
+  const panelSelector = `[data-testid="${CHIP_PANEL_ID}"]`;
+  let shown: unknown = null;
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  const cancelClose = () => {
+    if (closeTimer) clearTimeout(closeTimer);
+    closeTimer = undefined;
+  };
+  const close = () => {
+    cancelClose();
+    if (!shown) return;
+    shown = null;
+    onChange(null);
+  };
+  const onOver: DomListener = (event) => {
+    const target = event.target as { closest?: (selector: string) => unknown } | null;
+    if (target?.closest?.(panelSelector)) return cancelClose();
+    const pill = target?.closest?.(ATTACHMENT_PILL) ?? null;
+    const item = pill ? pillItem(pill) : null;
+    if (pill && item && accept(item)) {
+      cancelClose();
       if (pill === shown) return;
-      shown = null;
-      hideTooltip();
-      const item = pill ? pillItem(pill) : null;
-      const label = item ? describePill(item) : null;
-      if (!label || !pillTheme) return;
       shown = pill;
-      showTooltip(pill, label, pillTheme, "left", true);
-    };
-    const onDown: DomListener = () => {
-      if (!shown) return;
-      shown = null;
-      hideTooltip();
-    };
-    document.addEventListener("pointerover", onOver, true);
-    document.addEventListener("pointerdown", onDown, true);
-    stopPillWatch = () => {
-      document.removeEventListener("pointerover", onOver, true);
-      document.removeEventListener("pointerdown", onDown, true);
-      if (shown) hideTooltip();
-    };
-  }
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    pillWatchers -= 1;
-    if (pillWatchers === 0) {
-      stopPillWatch?.();
-      stopPillWatch = null;
+      const box = (pill as DomElement).getBoundingClientRect();
+      onChange({ seq: ++pillHoverSeq, item, rect: { left: box.left, top: box.top, right: box.right, bottom: box.bottom } });
+      return;
     }
+    if (shown && !closeTimer) closeTimer = setTimeout(close, CHIP_PANEL_CLOSE_MS);
+  };
+  const onDown: DomListener = (event) => {
+    const target = event.target as { closest?: (selector: string) => unknown } | null;
+    if (target?.closest?.(panelSelector) || target?.closest?.(ATTACHMENT_PILL)) return;
+    close();
+  };
+  document.addEventListener("pointerover", onOver, true);
+  document.addEventListener("pointerdown", onDown, true);
+  return () => {
+    document.removeEventListener("pointerover", onOver, true);
+    document.removeEventListener("pointerdown", onDown, true);
+    cancelClose();
   };
 }
 

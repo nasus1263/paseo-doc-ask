@@ -9,8 +9,10 @@ import {
   chatNotesReadRpc,
   chatNotesWriteRpc,
   commentOnFootnote,
+  type DirectiveEntry,
   markSent,
   unsentComments,
+  unsentDirectives,
 } from "../shared/chat";
 import { type AskMode, explainRpc } from "../shared/explain";
 import {
@@ -156,10 +158,20 @@ class ChatController {
   /** The reader's unsent comments on every answer, to go out with their next message. */
   outgoingComments(): ReturnType<typeof unsentComments> {
     if (this.state.text === null) return null;
+    return unsentComments(this.notes(), this.answerInfo());
+  }
+
+  /** Every unsent instruction, held back or not, for a list the reader switches them in. */
+  directiveEntries(): DirectiveEntry[] {
+    if (this.state.text === null) return [];
+    return unsentDirectives(this.notes(), this.answerInfo());
+  }
+
+  private answerInfo(): Map<string, AnswerInfo> {
     const answers = new Map<string, AnswerInfo>();
     for (const [key, text] of this.answers) answers.set(key, { text });
     for (const [key, turnsAgo] of this.ages) answers.set(key, { ...answers.get(key), turnsAgo });
-    return unsentComments(this.notes(), answers);
+    return answers;
   }
 
   /**

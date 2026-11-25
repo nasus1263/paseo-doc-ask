@@ -1,16 +1,13 @@
 import { type PluginComposer, type PluginComposerItemProps, useComposers } from "@getpaseo/plugin/client";
-import { useEffect, useReducer, useRef, useSyncExternalStore } from "react";
-import {
-  chipLeftWithMessage,
-  describeDirectives,
-  directivesAttachment,
-  directivesAttachmentType,
-  directivesSource,
-} from "../shared/chat";
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { Dimensions, Text, View, type ViewStyle } from "react-native";
+import { chipLeftWithMessage, directivesAttachment, directivesAttachmentType, directivesSource } from "../shared/chat";
 import { chatAgentIds, existingChatController, onChatChange } from "./chat-controller";
 import { chatAnnotationsEnabled, includeCommentsEnabled, onChatSettingsChange } from "./chat-toggle";
+import { DIRECTIVE_LIST_WIDTH, DirectiveList } from "./directive-list";
+import type { Theme } from "./doc-ask-panel";
 import { lastUserMessage } from "./host";
-import { type PillItem, watchAttachmentTooltips } from "./web";
+import { CHIP_PANEL_ID, type PillHover, type PillItem, watchAttachmentHover } from "./web";
 
 /**
  * The reader's unsent instructions ride with their next message as one attachment chip in the
@@ -27,8 +24,6 @@ import { type PillItem, watchAttachmentTooltips } from "./web";
 interface Attached {
   id: string;
   labels: readonly string[];
-  /** The instructions it carries, one per line, for the chip's tooltip. */
-  description: string;
   /** The latest user message when the chip went on, to compare against once it leaves. */
   baseline: Promise<string | null>;
   /** Whether a composer has shown the chip yet; until then its absence is only a stale read. */
@@ -47,13 +42,10 @@ interface AgentState {
   owner: symbol | null;
 }
 
-/** How long one instruction or passage may run in the chip's tooltip. */
-const TOOLTIP_TEXT_MAX = 120;
-
-/** The tooltip of one of this plugin's chips: the instructions it carries. */
-function describeChip(item: PillItem): string | null {
+/** The conversation one of this plugin's chips belongs to, while it is on. */
+function agentOfChip(item: PillItem): string | null {
   if (item.resourceType !== directivesAttachmentType) return null;
-  for (const state of states.values()) if (state.attached?.id === item.id) return state.attached.description;
+  for (const [agentId, state] of states) if (state.attached?.id === item.id) return agentId;
   return null;
 }
 
@@ -139,7 +131,6 @@ function reconcile(agentId: string, composer: PluginComposer): void {
     state.attached = {
       id: keep.id,
       labels: pending.labels,
-      description: describeDirectives(pending.items, TOOLTIP_TEXT_MAX),
       baseline: lastUserMessage(agentId),
       seen: ours.some((attachment) => attachment.item.id === keep.id),
     };
@@ -189,12 +180,91 @@ function Watcher({ agentId }: { agentId: string }) {
  */
 export function DirectiveAttachments({ theme }: PluginComposerItemProps) {
   const agentIds = useSyncExternalStore(onChatChange, chatAgentIds);
-  useEffect(() => watchAttachmentTooltips(describeChip, theme), [theme]);
   return (
     <>
       {agentIds.map((agentId) => (
         <Watcher key={agentId} agentId={agentId} />
       ))}
+      <ChipPanel theme={theme} />
     </>
+  );
+}
+
+/** The composer items that could draw the chip panel; the first one does. */
+let panelClaims: readonly symbol[] = [];
+const panelClaimListeners = new Set<() => void>();
+const subscribePanelClaims = (listener: () => void) => {
+  panelClaimListeners.add(listener);
+  return () => {
+    panelClaimListeners.delete(listener);
+  };
+};
+const setPanelClaims = (next: readonly symbol[]) => {
+  panelClaims = next;
+  for (const listener of panelClaimListeners) listener();
+};
+
+/** Gap between the chip and the panel above it. */
+const CHIP_PANEL_GAP = 6;
+
+/**
+ * While the pointer is on the instructions chip, or on this panel, the chip's instructions float
+ * above it as a list: the same list as the "지시 포함" pill's popover. Paseo gives the chip no
+ * tooltip or press of its own, so this follows the pointer on the page (web only).
+ */
+function ChipPanel({ theme }: { theme: Theme }) {
+  const me = useRef(Symbol("chip-panel")).current;
+  useEffect(() => {
+    setPanelClaims([...panelClaims, me]);
+    return () => setPanelClaims(panelClaims.filter((claim) => claim !== me));
+  }, [me]);
+  const owner = useSyncExternalStore(subscribePanelClaims, () => panelClaims[0] === me);
+  // The conversation is fixed when the chip is hovered: switching an instruction replaces the chip.
+  const [open, setOpen] = useState<{ hover: PillHover; agentId: string } | null>(null);
+  useEffect(() => {
+    if (!owner) return;
+    const stop = watchAttachmentHover(
+      (item) => agentOfChip(item) !== null,
+      (hover) => {
+        const agentId = hover ? agentOfChip(hover.item) : null;
+        setOpen(hover && agentId ? { hover, agentId } : null);
+      },
+    );
+    return () => {
+      stop();
+      setOpen(null);
+    };
+  }, [owner]);
+  if (!owner || !open) return null;
+  const { rect, seq } = open.hover;
+  const { width: windowWidth, height: windowHeight } = Dimensions.get("window");
+  const width = Math.min(DIRECTIVE_LIST_WIDTH, windowWidth - 16);
+  const left = Math.max(8, Math.min(rect.left, windowWidth - width - 8));
+  return (
+    <View
+      testID={CHIP_PANEL_ID}
+      style={
+        {
+          position: "fixed",
+          left,
+          bottom: windowHeight - rect.top + CHIP_PANEL_GAP,
+          width,
+          zIndex: 1000,
+          borderRadius: 8,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surface2,
+          shadowColor: "#000",
+          shadowOpacity: 0.2,
+          shadowRadius: 12,
+          shadowOffset: { width: 0, height: 4 },
+        } as unknown as ViewStyle
+      }
+    >
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, paddingHorizontal: 12, paddingTop: 8 }}>
+        다음 메시지에 실을 지시
+      </Text>
+      <DirectiveList key={seq} agentId={open.agentId} theme={theme} onJump={() => setOpen(null)} />
+    </View>
   );
 }

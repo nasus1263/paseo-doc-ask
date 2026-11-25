@@ -1,33 +1,22 @@
 import type { PluginButton, PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
-import { describeDirectives } from "../shared/chat";
 import { existingChatController, onChatChange } from "./chat-controller";
-import {
-  chatAnnotationsEnabled,
-  includeCommentsEnabled,
-  onChatSettingsChange,
-  setIncludeComments,
-} from "./chat-toggle";
+import { chatAnnotationsEnabled, includeCommentsEnabled, onChatSettingsChange } from "./chat-toggle";
+import { DirectivePopover } from "./directive-list";
 
 /**
- * A switch in every agent's composer: whether the reader's unsent instructions (their comments)
- * on earlier answers go out with their next message. It shows how many are waiting and lists them
- * in its tooltip. Shown whether or not there are any, and only on web and desktop, where the
- * plugin draws the answers they are made on. `directive-attachment.tsx` attaches them.
+ * A pill in every agent's composer showing whether the reader's unsent instructions (their
+ * comments) on earlier answers go out with their next message, and how many wait. Pressing it
+ * opens the switch and the list of instructions. Shown whether or not there are any, and only on
+ * web and desktop, where the plugin draws the answers they are made on.
+ * `directive-attachment.tsx` attaches them.
  */
-
-/** How long one instruction or passage may run in the tooltip. */
-const TOOLTIP_TEXT_MAX = 60;
 
 function button(agentId: string): Partial<PluginButton> {
   const on = includeCommentsEnabled();
   const items = chatAnnotationsEnabled() ? (existingChatController(agentId)?.outgoingComments()?.items ?? []) : [];
-  const state = on
-    ? "켜짐: 이전 답변들에 단 내 지시 중 아직 보내지 않은 것을 다음 메시지에 함께 보냅니다."
-    : "꺼짐: 이전 답변에 단 내 지시를 보내지 않습니다.";
-  const list = items.length === 0 ? "보낼 지시가 없습니다." : describeDirectives(items, TOOLTIP_TEXT_MAX);
   return {
-    title: `${state}\n${list}`,
+    title: "보낼 지시 목록과 포함 설정 열기",
     icon: on ? "MessageSquareQuote" : "MessageSquareOff",
     label: `${on ? "지시 포함" : "지시 제외"} ${items.length}`,
   };
@@ -38,13 +27,6 @@ export function installCommentPills(client: PluginClientContext): () => void {
   const pills = new Map<string, PluginButtonRegistration>();
   const lifetime = new AbortController();
 
-  const toggle = async () => {
-    try {
-      await setIncludeComments(!includeCommentsEnabled());
-    } catch (cause) {
-      console.error("[doc-ask] Could not save the comment switch", cause);
-    }
-  };
   const register = (agent: { id: string; workspaceId?: string | null }) => {
     if (lifetime.signal.aborted || !agent.workspaceId) return;
     pills.get(agent.id)?.remove();
@@ -54,7 +36,7 @@ export function installCommentPills(client: PluginClientContext): () => void {
         id: "include-comments",
         workspaceId: agent.workspaceId,
         agentId: agent.id,
-        button: { ...(button(agent.id) as PluginButton), behavior: { kind: "action", onPress: toggle } },
+        button: { ...(button(agent.id) as PluginButton), behavior: { kind: "popover", Content: DirectivePopover } },
       }),
     );
   };

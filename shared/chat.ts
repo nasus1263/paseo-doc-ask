@@ -317,23 +317,6 @@ export function answerAge(turnsAgo: number | undefined): string {
 }
 
 /**
- * Unsent instructions for a tooltip: one numbered line each, with their answer's age and
- * passage, the instruction and the passage each cut at `max` characters.
- */
-export function describeDirectives(
-  items: readonly { quote: string; comment: string; turnsAgo?: number }[],
-  max: number,
-): string {
-  const shorten = (text: string) => {
-    const flat = text.replace(/\s+/g, " ").trim();
-    return flat.length > max ? `${flat.slice(0, max)}…` : flat;
-  };
-  return items
-    .map((item, i) => `${i + 1}. [${answerAge(item.turnsAgo)}] ${shorten(item.comment)} (“${shorten(item.quote)}”)`)
-    .join("\n");
-}
-
-/**
  * The reader's comments not yet sent to the agent and not held back, on every answer: grouped by answer, oldest
  * first, each group headed by how many turns ago its answer came and quoted the way
  * `copyComments` does. `answers` tells the text (for passage order) and age of the answers it
@@ -343,15 +326,54 @@ export function unsentComments(
   notes: Footnote[],
   answers: ReadonlyMap<string, AnswerInfo>,
 ): { block: string; labels: string[]; items: { quote: string; comment: string; turnsAgo?: number }[] } | null {
+  const answersInOrder = unsentByAnswer(notes, answers, false);
+  if (answersInOrder.length === 0) return null;
+  const entries = answersInOrder.flatMap(({ turnsAgo, entries }) => entries.map((entry) => ({ ...entry, turnsAgo })));
+  return {
+    block: answersInOrder.map(({ turnsAgo, entries }) => `### ${answerAge(turnsAgo)}\n\n${quoteComments(entries)}`).join("\n\n"),
+    labels: entries.map((entry) => entry.label),
+    items: entries.map(({ quote, comment, footnote, turnsAgo }) => ({
+      quote: footnote?.quote ?? quote,
+      comment,
+      ...(turnsAgo !== undefined ? { turnsAgo } : {}),
+    })),
+  };
+}
+
+/** One unsent instruction as a list shows it. */
+export interface DirectiveEntry {
+  label: string;
+  /** The passage it is on: of the answer, or of the footnote it was made on. */
+  quote: string;
+  comment: string;
+  turnsAgo?: number;
+}
+
+/**
+ * Every unsent instruction, held back or not, in the order `unsentComments` sends them: for a
+ * list the reader can switch them on and off in.
+ */
+export function unsentDirectives(notes: Footnote[], answers: ReadonlyMap<string, AnswerInfo>): DirectiveEntry[] {
+  return unsentByAnswer(notes, answers, true).flatMap(({ turnsAgo, entries }) =>
+    entries.map(({ label, quote, comment, footnote }) => ({
+      label,
+      quote: footnote?.quote ?? quote,
+      comment,
+      ...(turnsAgo !== undefined ? { turnsAgo } : {}),
+    })),
+  );
+}
+
+/** Unsent instructions grouped by answer, oldest answer first, each group in passage order. */
+function unsentByAnswer(notes: Footnote[], answers: ReadonlyMap<string, AnswerInfo>, withExcluded: boolean) {
   const groups = new Map<string, Footnote[]>();
   for (const note of notes) {
     const anchor = note.meta.anchor;
-    if (!note.meta.comment || note.meta.sent || note.meta.excluded || !anchor) continue;
+    if (!note.meta.comment || note.meta.sent || (note.meta.excluded && !withExcluded) || !anchor) continue;
     const group = groups.get(anchor.message);
     if (group) group.push(note);
     else groups.set(anchor.message, [note]);
   }
-  if (groups.size === 0) return null;
   const byLabel = (a: Footnote, b: Footnote) => (Number(a.label) || 0) - (Number(b.label) || 0);
   const answersInOrder = [...groups].map(([key, group]) => {
     const { text, turnsAgo } = answers.get(key) ?? {};
@@ -370,16 +392,7 @@ export function unsentComments(
   });
   // Oldest answer first; one of unknown age lies beyond the turns looked at, so it comes first.
   answersInOrder.sort((a, b) => (b.turnsAgo ?? Infinity) - (a.turnsAgo ?? Infinity) || a.first - b.first);
-  const entries = answersInOrder.flatMap(({ turnsAgo, entries }) => entries.map((entry) => ({ ...entry, turnsAgo })));
-  return {
-    block: answersInOrder.map(({ turnsAgo, entries }) => `### ${answerAge(turnsAgo)}\n\n${quoteComments(entries)}`).join("\n\n"),
-    labels: entries.map((entry) => entry.label),
-    items: entries.map(({ quote, comment, footnote, turnsAgo }) => ({
-      quote: footnote?.quote ?? quote,
-      comment,
-      ...(turnsAgo !== undefined ? { turnsAgo } : {}),
-    })),
-  };
+  return answersInOrder;
 }
 
 /**
