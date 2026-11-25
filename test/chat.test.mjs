@@ -11,7 +11,9 @@ import {
   chipLeftWithMessage,
   commentOnFootnote,
   copyComments,
+  directiveLabelsOf,
   directivesAttachment,
+  sentDirectives,
   messageKey,
   markSent,
   unsentComments,
@@ -176,6 +178,28 @@ test("directivesAttachment carries the header and the block, with an id that fol
   // Same directives, same chip; any change to what goes out gives a new one.
   assert.equal(directivesAttachment({ ...pending }).id, item.id);
   assert.notEqual(directivesAttachment({ ...pending, block: `${pending.block}!` }).id, item.id);
+});
+
+test("sentDirectives lists what a sent attachment carried, by its labels or by its text", () => {
+  const text = "멱등성과 캐시";
+  let comments = annotateChat("", text, "m", { from: 0, to: 3 }, "주석", "멱등성", "예시로", { comment: true }).comments;
+  comments = annotateChat(comments, text, "m", { from: 5, to: 7 }, "주석", "캐시", "표로", { comment: true }).comments;
+  const notes = chatNotes(comments);
+  const answers = new Map([["m", { text, turnsAgo: 2 }]]);
+  const pending = unsentComments(notes, answers);
+  const item = directivesAttachment(pending);
+  assert.deepEqual(directiveLabelsOf(item.url), ["1", "2"]);
+  assert.equal(directiveLabelsOf("paseo-doc-ask:directives"), null);
+
+  const byLabels = sentDirectives(notes, answers, item.text, directiveLabelsOf(item.url));
+  assert.deepEqual(byLabels, [
+    { label: "1", quote: "멱등성", comment: "예시로", turnsAgo: 2 },
+    { label: "2", quote: "캐시", comment: "표로", turnsAgo: 2 },
+  ]);
+  // Without labels, the instructions are found by their quoted words in the text.
+  assert.deepEqual(sentDirectives(notes, answers, item.text, null), byLabels);
+  // Deleted instructions drop out.
+  assert.deepEqual(sentDirectives(notes, answers, item.text, ["2", "9"]).map((e) => e.label), ["2"]);
 });
 
 test("chipLeftWithMessage tells a send from a removal by the composer text", () => {

@@ -1448,34 +1448,90 @@ export function hideTooltip(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Hovering composer attachment chips
+// Hovering attachment chips: in the composer, and in a sent user message
 //
-// WARNING: fragile by design. Paseo's attachment chip takes no tooltip or press from plugins, so
-// this finds the chip by its test id and reads the attachment from the React props above it,
-// both checked against Paseo 0.17.4. A release that renames them only loses the chip's panel.
+// WARNING: fragile by design. Paseo's attachment chips take no tooltip or press from plugins, so
+// this reads the app's own markup, checked against Paseo 0.17.4: a composer chip by its test id
+// and the attachment in the React props above it; a sent message's chip by its React key
+// (`text:<index>`) and the `attachments` and `agentId` props of the message above it. A release
+// that changes them only loses the chips' panel.
 
 const ATTACHMENT_PILL = '[data-testid="composer-plugin-resource-attachment-pill"]';
-const ATTACHMENT_DEPTH = 30;
+const ATTACHMENT_DEPTH = 40;
+/** The React key Paseo gives a sent message's text attachment chip. */
+const SENT_CHIP_KEY = /^text:(\d+)$/;
 
-/** An attachment of this plugin's, as the chip's props hold it. */
+/** A plugin attachment as a chip shows it. */
 export interface PillItem {
   id: string;
   text: string;
+  url: string;
   resourceType: string;
 }
 
-function pillItem(element: unknown): PillItem | null {
+/** A chip the pointer is on: its attachment and, for a sent message's chip, that message's agent. */
+export interface ChipHit {
+  item: PillItem;
+  /** The agent a sent message went to; null for a chip still in the composer. */
+  sentTo: string | null;
+}
+
+function fiberOf(element: unknown): unknown {
   const key = Object.keys(element as object).find((name) => name.startsWith(REACT_FIBER_PREFIX));
-  let fiber: unknown = key ? Reflect.get(element as object, key) : null;
+  return key ? Reflect.get(element as object, key) : null;
+}
+
+const field = (value: unknown, name: string): unknown =>
+  value && typeof value === "object" ? Reflect.get(value, name) : undefined;
+
+function asItem(value: unknown): PillItem | null {
+  const id = field(value, "id");
+  const text = field(value, "text");
+  const url = field(value, "url");
+  const resourceType = field(value, "resourceType");
+  return typeof id === "string" && typeof text === "string" && typeof url === "string" && typeof resourceType === "string"
+    ? { id, text, url, resourceType }
+    : null;
+}
+
+/** The attachment of the composer chip `element`. */
+function composerChip(element: unknown): PillItem | null {
+  let fiber = fiberOf(element);
   for (let depth = 0; depth < ATTACHMENT_DEPTH && fiber && typeof fiber === "object"; depth += 1) {
-    const props: unknown = Reflect.get(fiber, "memoizedProps");
-    const attachment: unknown = props && typeof props === "object" ? Reflect.get(props, "attachment") : null;
-    const item: unknown = attachment && typeof attachment === "object" ? Reflect.get(attachment, "item") : null;
-    if (item && typeof item === "object") {
-      const { id, text, resourceType } = item as Record<string, unknown>;
-      return typeof id === "string" && typeof text === "string" && typeof resourceType === "string"
-        ? { id, text, resourceType }
-        : null;
+    const item = field(field(field(fiber, "memoizedProps"), "attachment"), "item");
+    if (item) return asItem(item);
+    fiber = Reflect.get(fiber, "return");
+  }
+  return null;
+}
+
+/** The sent message chip `target` is in: its element, its attachment and the message's agent. */
+function sentChip(target: unknown): { element: unknown; item: PillItem; agentId: string } | null {
+  let fiber = fiberOf(target);
+  let host: unknown = null;
+  let chip: { element: unknown; index: number } | null = null;
+  for (let depth = 0; depth < ATTACHMENT_DEPTH && fiber && typeof fiber === "object"; depth += 1) {
+    if (!chip) {
+      // The outermost element below the keyed chip is the chip's box.
+      if (typeof Reflect.get(fiber, "type") === "string") host = Reflect.get(fiber, "stateNode");
+      const key = Reflect.get(fiber, "key");
+      const match = typeof key === "string" ? SENT_CHIP_KEY.exec(key) : null;
+      if (match && host) chip = { element: host, index: Number(match[1]) };
+    } else {
+      const props = field(fiber, "memoizedProps");
+      const attachments = field(props, "attachments");
+      const agentId = field(props, "agentId");
+      if (Array.isArray(attachments) && typeof agentId === "string") {
+        const resource = field(attachments[chip.index], "externalResource");
+        const text = field(attachments[chip.index], "text");
+        const item = asItem({
+          id: field(resource, "id"),
+          text,
+          url: field(resource, "url"),
+          resourceType: field(resource, "resourceType"),
+        });
+        return item ? { element: chip.element, item, agentId } : null;
+      }
     }
     fiber = Reflect.get(fiber, "return");
   }
@@ -1486,7 +1542,7 @@ function pillItem(element: unknown): PillItem | null {
 export interface PillHover {
   /** New for each time the pointer comes onto a chip, so what opens for it starts fresh. */
   seq: number;
-  item: PillItem;
+  chip: ChipHit;
   rect: { left: number; top: number; right: number; bottom: number };
 }
 
@@ -1497,12 +1553,12 @@ const CHIP_PANEL_CLOSE_MS = 250;
 let pillHoverSeq = 0;
 
 /**
- * Calls `onChange` when the pointer comes onto a composer chip that `accept`s its item, and with
- * null once it has left both that chip and the panel it opened (test id `CHIP_PANEL_ID`), or on
- * a press elsewhere. Returns the cleanup; a no-op off the web.
+ * Calls `onChange` when the pointer comes onto a chip, in the composer or in a sent message, that
+ * `accept`s, and with null once it has left both that chip and the panel it opened (test id
+ * `CHIP_PANEL_ID`), or on a press elsewhere. Returns the cleanup; a no-op off the web.
  */
 export function watchAttachmentHover(
-  accept: (item: PillItem) => boolean,
+  accept: (chip: ChipHit) => boolean,
   onChange: (hover: PillHover | null) => void,
 ): () => void {
   if (Platform.OS !== "web") return () => {};
@@ -1519,24 +1575,32 @@ export function watchAttachmentHover(
     shown = null;
     onChange(null);
   };
+  const hitAt = (target: unknown): { element: unknown; chip: ChipHit } | null => {
+    const pill = (target as { closest?: (selector: string) => unknown } | null)?.closest?.(ATTACHMENT_PILL);
+    if (pill) {
+      const item = composerChip(pill);
+      return item ? { element: pill, chip: { item, sentTo: null } } : null;
+    }
+    const sent = target ? sentChip(target) : null;
+    return sent ? { element: sent.element, chip: { item: sent.item, sentTo: sent.agentId } } : null;
+  };
   const onOver: DomListener = (event) => {
     const target = event.target as { closest?: (selector: string) => unknown } | null;
     if (target?.closest?.(panelSelector)) return cancelClose();
-    const pill = target?.closest?.(ATTACHMENT_PILL) ?? null;
-    const item = pill ? pillItem(pill) : null;
-    if (pill && item && accept(item)) {
+    const hit = hitAt(target);
+    if (hit && accept(hit.chip)) {
       cancelClose();
-      if (pill === shown) return;
-      shown = pill;
-      const box = (pill as DomElement).getBoundingClientRect();
-      onChange({ seq: ++pillHoverSeq, item, rect: { left: box.left, top: box.top, right: box.right, bottom: box.bottom } });
+      if (hit.element === shown) return;
+      shown = hit.element;
+      const box = (hit.element as DomElement).getBoundingClientRect();
+      onChange({ seq: ++pillHoverSeq, chip: hit.chip, rect: { left: box.left, top: box.top, right: box.right, bottom: box.bottom } });
       return;
     }
     if (shown && !closeTimer) closeTimer = setTimeout(close, CHIP_PANEL_CLOSE_MS);
   };
   const onDown: DomListener = (event) => {
     const target = event.target as { closest?: (selector: string) => unknown } | null;
-    if (target?.closest?.(panelSelector) || target?.closest?.(ATTACHMENT_PILL)) return;
+    if (target?.closest?.(panelSelector) || hitAt(target)) return;
     close();
   };
   document.addEventListener("pointerover", onOver, true);

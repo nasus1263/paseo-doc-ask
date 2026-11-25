@@ -71,17 +71,69 @@ export const directivesSource = defineAttachmentSource({
 const DIRECTIVES_HEADER =
   "[이전 답변에 대한 사용자 지시] 각 소제목은 그 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 각 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다. 인용 안에 \"각주(…) 중:\"과 이중 인용(> >)이 있으면, 그 지시는 답변 구절 자체가 아니라 사용자가 그 구절에 대해 따로 받은 AI 해설(각주)의 그 부분에 대한 것이다.";
 
-/** The attachment carrying `pending` instructions; its id changes whenever what goes out does. */
-export function directivesAttachment(pending: { block: string; items: readonly unknown[] }): PluginAttachmentItem {
+/**
+ * The attachment carrying `pending` instructions; its id changes whenever what goes out does.
+ * Its link names the instructions' labels, so the sent message can list them later.
+ */
+export function directivesAttachment(pending: {
+  block: string;
+  labels: readonly string[];
+  items: readonly unknown[];
+}): PluginAttachmentItem {
   const text = `${DIRECTIVES_HEADER}\n\n${pending.block}`;
   return {
     id: `directives:${messageKey(text)}`,
     identifier: `${pending.items.length}개`,
     title: "이전 답변에 대한 지시",
     // Paseo opens only http(s) links, so pressing the chip does nothing.
-    url: "paseo-doc-ask:directives",
+    url: `paseo-doc-ask:directives?labels=${pending.labels.join(",")}`,
     text,
     resourceType: directivesAttachmentType,
+  };
+}
+
+/** The instruction labels an instructions attachment's link names; null for a link without them. */
+export function directiveLabelsOf(url: string): string[] | null {
+  const match = /[?&]labels=([^&]*)/.exec(url);
+  return match ? match[1].split(",").filter(Boolean) : null;
+}
+
+/**
+ * The instructions an already sent attachment carried, as list rows with their answers' ages now:
+ * those `labels` name, or, for an attachment from before labels were kept, those whose quoted
+ * passage and words appear in its `text`, in that order. Instructions since deleted are left out.
+ */
+export function sentDirectives(
+  notes: Footnote[],
+  answers: ReadonlyMap<string, AnswerInfo>,
+  text: string,
+  labels: readonly string[] | null,
+): DirectiveEntry[] {
+  const own = notes.filter((note) => note.meta.comment && note.meta.anchor);
+  if (labels) {
+    return labels.flatMap((label) => {
+      const note = own.find((n) => n.label === label);
+      return note ? [directiveEntryOf(note, answers)] : [];
+    });
+  }
+  return own
+    .map((note) => {
+      const quote = (note.meta.anchor as NoteAnchor).quote;
+      return { note, at: text.indexOf(quoteComments([{ quote, comment: commentOf(note), footnote: note.meta.footnote }])) };
+    })
+    .filter(({ at }) => at !== -1)
+    .sort((a, b) => a.at - b.at)
+    .map(({ note }) => directiveEntryOf(note, answers));
+}
+
+function directiveEntryOf(note: Footnote, answers: ReadonlyMap<string, AnswerInfo>): DirectiveEntry {
+  const anchor = note.meta.anchor as NoteAnchor;
+  const turnsAgo = answers.get(anchor.message)?.turnsAgo;
+  return {
+    label: note.label,
+    quote: note.meta.footnote?.quote ?? anchor.quote,
+    comment: commentOf(note),
+    ...(turnsAgo !== undefined ? { turnsAgo } : {}),
   };
 }
 

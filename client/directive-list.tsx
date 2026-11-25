@@ -15,33 +15,46 @@ export const DIRECTIVE_LIST_WIDTH = 380;
  * The reader's unsent instructions of one conversation, as they stood when the list opened: a
  * row switched off stays, so it can be switched on again. Each row's plane icon holds it back
  * from the next message or lets it go; pressing the row jumps to the instruction.
+ *
+ * With `sent`, the list shows the instructions an already sent message carried instead, with no
+ * plane icons: they went out and can no longer be held back.
  */
 export function DirectiveList({
   agentId,
   theme,
+  sent: sentAttachment,
   onJump,
   onHoverChange,
 }: {
   agentId: string;
   theme: Theme;
+  /** A sent message's instructions attachment: its text and the labels its link names. */
+  sent?: { text: string; labels: readonly string[] | null };
   /** Called after a row was pressed and its instruction shown. */
   onJump?: () => void;
   /** Told when the pointer enters or leaves a row's button, for a floating parent that must stay open. */
   onHoverChange?: (over: boolean) => void;
 }) {
   const { controller, notes } = useChatController(agentId);
+  const take = () =>
+    sentAttachment ? controller.sentDirectiveEntries(sentAttachment.text, sentAttachment.labels) : controller.directiveEntries();
   // The rows are taken once, when the footnotes are known; switching a row only changes its icon.
-  const [entries, setEntries] = useState<DirectiveEntry[] | null>(() =>
-    controller.state.text === null ? null : controller.directiveEntries(),
-  );
+  const [entries, setEntries] = useState<DirectiveEntry[] | null>(() => (controller.state.text === null ? null : take()));
   useEffect(() => {
-    if (entries === null && controller.state.text !== null) setEntries(controller.directiveEntries());
+    if (entries === null && controller.state.text !== null) setEntries(take());
   }, [controller, entries, notes]);
+  const readOnly = sentAttachment !== undefined;
   const current = new Map(notes.map((note) => [note.label, note]));
   const muted = { color: theme.colors.foregroundMuted, fontSize: 12 };
 
   if (entries === null) return <Text style={[muted, { padding: 12 }]}>불러오는 중…</Text>;
-  if (entries.length === 0) return <Text style={[muted, { padding: 12 }]}>보낼 지시가 없습니다.</Text>;
+  if (entries.length === 0) {
+    return (
+      <Text style={[muted, { padding: 12 }]}>
+        {readOnly ? "이 메시지에 실린 지시를 찾지 못했습니다(지워졌을 수 있습니다)." : "보낼 지시가 없습니다."}
+      </Text>
+    );
+  }
   return (
     <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ paddingVertical: 4 }}>
       {entries.map((entry) => {
@@ -49,7 +62,8 @@ export function DirectiveList({
         const gone = !note;
         const sent = note?.meta.sent === true;
         const excluded = note?.meta.excluded === true;
-        const status = gone ? " · 삭제됨" : sent ? " · 보냄" : "";
+        // A sent message's list is all sent; only a deletion since is worth telling there.
+        const status = gone ? " · 삭제됨" : sent && !readOnly ? " · 보냄" : "";
         return (
           <Pressable
             key={entry.label}
@@ -70,7 +84,7 @@ export function DirectiveList({
               textAlign: "left",
             })}
           >
-            {gone || sent ? (
+            {readOnly ? null : gone || sent ? (
               <View style={{ width: 26, height: 26, alignItems: "center", justifyContent: "center" }}>
                 <Icon name={sent ? "Check" : "X"} size={15} color={theme.colors.foregroundMuted} />
               </View>
@@ -89,7 +103,7 @@ export function DirectiveList({
               <Text
                 numberOfLines={2}
                 style={{
-                  color: excluded || gone || sent ? theme.colors.foregroundMuted : theme.colors.foreground,
+                  color: gone || (!readOnly && (excluded || sent)) ? theme.colors.foregroundMuted : theme.colors.foreground,
                   fontSize: 13,
                   lineHeight: 18,
                 }}

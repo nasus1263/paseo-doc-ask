@@ -11,6 +11,7 @@ import {
   commentOnFootnote,
   type DirectiveEntry,
   markSent,
+  sentDirectives,
   unsentComments,
   unsentDirectives,
 } from "../shared/chat";
@@ -165,6 +166,11 @@ class ChatController {
   directiveEntries(): DirectiveEntry[] {
     if (this.state.text === null) return [];
     return unsentDirectives(this.notes(), this.answerInfo());
+  }
+
+  /** The instructions a sent attachment with `text` carried; `labels` from its link, if it has them. */
+  sentDirectiveEntries(text: string, labels: readonly string[] | null): DirectiveEntry[] {
+    return sentDirectives(this.notes(), this.answerInfo(), text, labels);
   }
 
   private answerInfo(): Map<string, AnswerInfo> {

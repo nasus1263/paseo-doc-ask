@@ -1,13 +1,19 @@
 import { type PluginComposer, type PluginComposerItemProps, useComposers } from "@getpaseo/plugin/client";
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { Dimensions, Text, View, type ViewStyle } from "react-native";
-import { chipLeftWithMessage, directivesAttachment, directivesAttachmentType, directivesSource } from "../shared/chat";
+import {
+  chipLeftWithMessage,
+  directiveLabelsOf,
+  directivesAttachment,
+  directivesAttachmentType,
+  directivesSource,
+} from "../shared/chat";
 import { chatAgentIds, existingChatController, onChatChange } from "./chat-controller";
 import { chatAnnotationsEnabled, includeCommentsEnabled, onChatSettingsChange } from "./chat-toggle";
 import { DIRECTIVE_LIST_WIDTH, DirectiveList } from "./directive-list";
 import type { Theme } from "./doc-ask-panel";
 import { lastUserMessage } from "./host";
-import { CHIP_PANEL_ID, type PillHover, type PillItem, watchAttachmentHover } from "./web";
+import { CHIP_PANEL_ID, type ChipHit, type PillHover, type PillItem, watchAttachmentHover } from "./web";
 
 /**
  * The reader's unsent instructions ride with their next message as one attachment chip in the
@@ -206,6 +212,8 @@ const setPanelClaims = (next: readonly symbol[]) => {
 
 /** Gap between the chip and the panel above it. */
 const CHIP_PANEL_GAP = 6;
+/** Room above a chip under which the panel opens below it instead. */
+const CHIP_PANEL_MIN_ROOM = 200;
 
 /**
  * While the pointer is on the instructions chip, or on this panel, the chip's instructions float
@@ -223,10 +231,12 @@ function ChipPanel({ theme }: { theme: Theme }) {
   const [open, setOpen] = useState<{ hover: PillHover; agentId: string } | null>(null);
   useEffect(() => {
     if (!owner) return;
+    const agentOf = ({ item, sentTo }: ChipHit) =>
+      item.resourceType !== directivesAttachmentType ? null : (sentTo ?? agentOfChip(item));
     const stop = watchAttachmentHover(
-      (item) => agentOfChip(item) !== null,
+      (chip) => agentOf(chip) !== null,
       (hover) => {
-        const agentId = hover ? agentOfChip(hover.item) : null;
+        const agentId = hover ? agentOf(hover.chip) : null;
         setOpen(hover && agentId ? { hover, agentId } : null);
       },
     );
@@ -236,10 +246,16 @@ function ChipPanel({ theme }: { theme: Theme }) {
     };
   }, [owner]);
   if (!owner || !open) return null;
-  const { rect, seq } = open.hover;
+  const { rect, seq, chip } = open.hover;
   const { width: windowWidth, height: windowHeight } = Dimensions.get("window");
   const width = Math.min(DIRECTIVE_LIST_WIDTH, windowWidth - 16);
   const left = Math.max(8, Math.min(rect.left, windowWidth - width - 8));
+  // Above the chip, as over the composer; below it when a sent message's chip is near the top.
+  const below = rect.top < CHIP_PANEL_MIN_ROOM && windowHeight - rect.bottom > rect.top;
+  const place = below
+    ? { top: rect.bottom + CHIP_PANEL_GAP, maxHeight: windowHeight - rect.bottom - CHIP_PANEL_GAP - 8 }
+    : { bottom: windowHeight - rect.top + CHIP_PANEL_GAP, maxHeight: rect.top - CHIP_PANEL_GAP - 8 };
+  const sent = chip.sentTo ? { text: chip.item.text, labels: directiveLabelsOf(chip.item.url) } : undefined;
   return (
     <View
       testID={CHIP_PANEL_ID}
@@ -247,8 +263,9 @@ function ChipPanel({ theme }: { theme: Theme }) {
         {
           position: "fixed",
           left,
-          bottom: windowHeight - rect.top + CHIP_PANEL_GAP,
+          ...place,
           width,
+          overflow: "hidden",
           zIndex: 1000,
           borderRadius: 8,
           borderWidth: 1,
@@ -262,9 +279,9 @@ function ChipPanel({ theme }: { theme: Theme }) {
       }
     >
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, paddingHorizontal: 12, paddingTop: 8 }}>
-        다음 메시지에 실을 지시
+        {sent ? "이 메시지에 실려 보낸 지시" : "다음 메시지에 실을 지시"}
       </Text>
-      <DirectiveList key={seq} agentId={open.agentId} theme={theme} onJump={() => setOpen(null)} />
+      <DirectiveList key={seq} agentId={open.agentId} theme={theme} sent={sent} onJump={() => setOpen(null)} />
     </View>
   );
 }
