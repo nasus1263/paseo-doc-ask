@@ -45,6 +45,8 @@ export interface NotesActions {
   editComment?(label: string, comment: string, options: { excluded: boolean; images: string[] }): Promise<string | null>;
   /** The words of instruction `label`, to edit. Chat only. */
   commentText?(label: string): string;
+  /** Removes instruction `label` without asking; the caller has confirmed. Chat only. */
+  removeComment?(label: string): Promise<boolean>;
   editMemo(label: string): void;
   /** Asks for confirmation, then removes the footnote with its highlight and references. */
   deleteNote(label: string): void;

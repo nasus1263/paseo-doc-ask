@@ -103,6 +103,7 @@ class ChatController {
         this.addFootnoteComment(selection.label, selection.text, comment, excluded, images),
       editComment: (label, comment, { excluded, images }) => this.editComment(label, comment, excluded, images),
       commentText: (label) => this.commentText(label),
+      removeComment: (label) => this.removeNote(label),
       editMemo: (label) => this.set({ dialog: { kind: "memo", label } }),
       deleteNote: (label) => this.set({ dialog: { kind: "delete", label } }),
       openNote: (label) => this.openNote(label),

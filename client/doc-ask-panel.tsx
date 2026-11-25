@@ -108,6 +108,10 @@ interface AskRequest {
 const MODE_LABEL: Record<AskMode, string> = { term: "설명", question: "질문", visual: "시각화" };
 const TOOLTIP_WIDTH = 380;
 const TOOLTIP_MAX_HEIGHT = 300;
+/** How long leaving a footnote tooltip waits, in case the pointer only moved onto its button. */
+const TOOLTIP_LEAVE_MS = 80;
+/** How long the delete button in a tooltip waits for its second press. */
+const DELETE_ARM_MS = 3000;
 
 const viewSchema = z.object({ view: z.enum(["preview", "source"]) });
 const defaultView = { view: "preview" } as const;
@@ -866,6 +870,7 @@ export function FootnoteTooltip({
   onOpen,
   onHoverChange,
   onToggleExcluded,
+  onDelete,
 }: {
   hover: FootnoteHover;
   note: Footnote;
@@ -880,7 +885,41 @@ export function FootnoteTooltip({
   onHoverChange: (over: boolean) => void;
   /** For an unsent instruction: holds it back from the next message, or lets it go again. */
   onToggleExcluded?: (label: string) => void;
+  /** For an instruction: removes it at once; the button asks for a second press first. */
+  onDelete?: (label: string) => void;
 }) {
+  // Moving onto a button inside reads as leaving the tooltip; a leave waits a moment and is
+  // dropped if the pointer is still over the tooltip or one of its buttons.
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const overButton = useRef(false);
+  const cancelLeave = () => {
+    if (leaveTimer.current) clearTimeout(leaveTimer.current);
+  };
+  useEffect(() => cancelLeave, []);
+  const enter = () => {
+    cancelLeave();
+    onHoverChange(true);
+  };
+  const leave = () => {
+    cancelLeave();
+    leaveTimer.current = setTimeout(() => {
+      if (!overButton.current) onHoverChange(false);
+    }, TOOLTIP_LEAVE_MS);
+  };
+  const buttonHover = (over: boolean) => {
+    overButton.current = over;
+    if (over) enter();
+    else leave();
+  };
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), DELETE_ARM_MS);
+    return () => clearTimeout(timer);
+  }, [armed]);
+  const instruction = note.meta.comment === true && note.meta.anchor !== undefined;
+  const canToggle = instruction && !note.meta.sent && onToggleExcluded !== undefined;
+  const canDelete = instruction && onDelete !== undefined;
   const width = Math.min(TOOLTIP_WIDTH, hover.width - 16);
   const left = Math.max(8, Math.min(hover.left, hover.width - width - 8));
   const spaceBelow = room ? room.below - 8 : hover.height - hover.top - 8;
@@ -914,24 +953,50 @@ export function FootnoteTooltip({
       accessibilityLabel="이 각주를 아래 창에 열기"
       style={[style, place, { left, width }]}
       onPress={onOpen}
-      onHoverIn={() => onHoverChange(true)}
-      onHoverOut={() => onHoverChange(false)}
+      onHoverIn={enter}
+      onHoverOut={leave}
     >
       <ScrollView contentContainerStyle={{ padding: 12, gap: 6 }}>
-        {onToggleExcluded && note.meta.comment && note.meta.anchor && !note.meta.sent ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <IconButton
-              icon={note.meta.excluded ? "Ban" : "Send"}
-              label={note.meta.excluded ? "다음 메시지에 포함 (지금: 제외)" : "다음 메시지에서 제외 (지금: 포함)"}
-              theme={theme}
-              align="left"
-              color={note.meta.excluded ? theme.colors.foregroundMuted : theme.colors.accent}
-              onPress={() => onToggleExcluded(note.label)}
-            />
-            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
-              {note.meta.excluded ? "다음 메시지에서 제외" : "다음 메시지에 포함"}
-            </Text>
+        {canToggle || canDelete ? (
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            {canToggle ? (
+              <IconButton
+                icon={note.meta.excluded ? "Ban" : "Send"}
+                label={
+                  note.meta.excluded
+                    ? "다음 메시지에서 제외됨. 누르면 포함"
+                    : "다음 메시지에 포함됨. 누르면 제외"
+                }
+                theme={theme}
+                align="left"
+                color={note.meta.excluded ? theme.colors.foregroundMuted : theme.colors.accent}
+                onPress={() => onToggleExcluded?.(note.label)}
+                onHoverChange={buttonHover}
+              />
+            ) : (
+              <View />
+            )}
+            {canDelete ? (
+              <IconButton
+                icon="Trash2"
+                label={armed ? "한 번 더 누르면 이 지시를 삭제" : "지시 삭제 (두 번 눌러 삭제)"}
+                theme={theme}
+                align="right"
+                color={armed ? theme.colors.statusDanger : theme.colors.foregroundMuted}
+                onPress={() => {
+                  if (!armed) return setArmed(true);
+                  setArmed(false);
+                  onDelete?.(note.label);
+                }}
+                onHoverChange={buttonHover}
+              />
+            ) : null}
           </View>
+        ) : null}
+        {armed ? (
+          <Text style={{ color: theme.colors.statusDanger, fontSize: 12, textAlign: "right" }}>
+            한 번 더 누르면 삭제됩니다
+          </Text>
         ) : null}
         {note.meta.memo ? (
           <Text style={{ color: theme.colors.foregroundMuted }} numberOfLines={3}>
@@ -1379,6 +1444,7 @@ export interface FootnoteInstructions {
   add: NonNullable<NotesActions["addComment"]>;
   edit: NonNullable<NotesActions["editComment"]>;
   text: NonNullable<NotesActions["commentText"]>;
+  remove: NonNullable<NotesActions["removeComment"]>;
 }
 
 /**
@@ -1762,6 +1828,14 @@ export function NoteDetail({
               onHoverChange={(over) => {
                 overTip.current = over;
                 if (!over) onHover(null);
+              }}
+              onToggleExcluded={onToggleExcluded}
+              onDelete={(label) => {
+                overTip.current = false;
+                setHover(null);
+                void instructions?.remove(label).then((removed) => {
+                  if (removed) toast.show("지시를 삭제했습니다.", { variant: "success" });
+                });
               }}
             />
           ) : null}

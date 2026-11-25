@@ -60,6 +60,7 @@ export function IconButton({
   align,
   filled = false,
   onPress,
+  onHoverChange,
 }: {
   icon: string;
   label: string;
@@ -68,6 +69,8 @@ export function IconButton({
   align?: "left" | "right";
   filled?: boolean;
   onPress: () => void;
+  /** Told when the pointer enters or leaves, for a floating parent that must stay open. */
+  onHoverChange?: (over: boolean) => void;
 }) {
   return (
     <Tooltip label={label} theme={theme} align={align}>
@@ -80,8 +83,14 @@ export function IconButton({
             hover.onHoverOut();
             onPress();
           }}
-          onHoverIn={hover.onHoverIn}
-          onHoverOut={hover.onHoverOut}
+          onHoverIn={() => {
+            hover.onHoverIn();
+            onHoverChange?.(true);
+          }}
+          onHoverOut={() => {
+            hover.onHoverOut();
+            onHoverChange?.(false);
+          }}
           style={({ pressed, hovered }: PressState) => ({
             width: filled ? 30 : 26,
             height: filled ? 28 : 26,

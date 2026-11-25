@@ -100,15 +100,16 @@ ${notes?.message?.note ?? ""}`);
 
   // An AI footnote of an agent conversation takes instructions on its passages.
   const instructions = useMemo((): FootnoteInstructions | undefined => {
-    const { addComment, editComment, commentText } = notes?.actions ?? {};
+    const { addComment, editComment, commentText, removeComment } = notes?.actions ?? {};
     const label = notes?.message?.note;
     const opened = label === undefined ? undefined : notes?.notes.find((n) => n.label === label);
-    if (!addComment || !editComment || !commentText || !opened || opened.meta.comment) return undefined;
+    if (!addComment || !editComment || !commentText || !removeComment || !opened || opened.meta.comment) return undefined;
     return {
       notes: notes?.notes.filter((n) => n.meta.footnote?.label === opened.label) ?? [],
       add: addComment,
       edit: editComment,
       text: commentText,
+      remove: removeComment,
     };
   }, [notes]);
 

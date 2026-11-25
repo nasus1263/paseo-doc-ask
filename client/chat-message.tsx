@@ -252,6 +252,13 @@ export function ChatMessage({
             if (!over) setHover(null);
           }}
           onToggleExcluded={(label) => controller.actions.toggleExcluded?.(label)}
+          onDelete={(label) => {
+            overTip.current = false;
+            setHover(null);
+            void controller.removeNote(label).then((removed) => {
+              if (removed) toast.show("지시를 삭제했습니다.", { variant: "success" });
+            });
+          }}
         />
       ) : null}
     </View>
