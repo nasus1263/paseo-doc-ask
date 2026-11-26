@@ -767,6 +767,11 @@ function DocAskViewer(props: PluginFilePanelProps) {
             if (!over) setHover(null);
           }}
           onToggleExcluded={(label) => void updateMeta(label, (meta) => ({ ...meta, excluded: !meta.excluded }))}
+          onOpenInPanel={() => {
+            openNote(hover.number);
+            overTip.current = false;
+            setHover(null);
+          }}
           onDelete={(label) => {
             overTip.current = false;
             setHover(null);
@@ -976,6 +981,7 @@ export function FootnoteTooltip({
   onHoverChange,
   onToggleExcluded,
   onDelete,
+  onOpenInPanel,
   nextLabel = "다음 메시지",
 }: {
   hover: FootnoteHover;
@@ -993,6 +999,8 @@ export function FootnoteTooltip({
   onToggleExcluded?: (label: string) => void;
   /** For an instruction: removes it at once; the button asks for a second press first. */
   onDelete?: (label: string) => void;
+  /** Pressing the title line opens the footnote in the side panel; the rest still does `onOpen`. */
+  onOpenInPanel?: () => void;
   /** What an instruction goes out with: "다음 메시지" in a conversation, "다음 질문" on a document. */
   nextLabel?: string;
 }) {
@@ -1103,7 +1111,15 @@ export function FootnoteTooltip({
         ) : null}
         {splitFollowUps(note.content).map((unit, i) => (
           // The instruction's buttons sit at the right end of its title line.
-          <TitledUnit key={i} unit={unit} theme={theme} trailing={i === 0 ? buttons : undefined}>
+          <TitledUnit
+            key={i}
+            unit={unit}
+            theme={theme}
+            trailing={i === 0 ? buttons : undefined}
+            onPressTitle={i === 0 ? onOpenInPanel : undefined}
+            titleHint="주석 패널에서 보기"
+            onTitleHover={buttonHover}
+          >
             {(body) => <Markdown>{body}</Markdown>}
           </TitledUnit>
         ))}

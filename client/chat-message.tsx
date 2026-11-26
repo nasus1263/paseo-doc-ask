@@ -252,6 +252,11 @@ export function ChatMessage({
             if (!over) setHover(null);
           }}
           onToggleExcluded={(label) => controller.actions.toggleExcluded?.(label)}
+          onOpenInPanel={() => {
+            controller.openNote(hoveredNote.label);
+            overTip.current = false;
+            setHover(null);
+          }}
           onDelete={(label) => {
             overTip.current = false;
             setHover(null);

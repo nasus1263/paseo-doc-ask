@@ -104,6 +104,7 @@ export function TitledUnit({
   children,
   onPressTitle,
   titleHint,
+  onTitleHover,
   trailing,
 }: {
   unit: string;
@@ -111,6 +112,8 @@ export function TitledUnit({
   children: (body: string) => ReactNode;
   onPressTitle?: () => void;
   titleHint?: string;
+  /** Told when the pointer enters or leaves a pressable title, for a floating parent that must stay open. */
+  onTitleHover?: (over: boolean) => void;
   /** Drawn at the right end of the title line, such as buttons; above the unit when it has no title. */
   trailing?: ReactNode;
 }) {
@@ -127,7 +130,13 @@ export function TitledUnit({
   }
   const title = <NoteTitle kind={titled.kind} subject={titled.subject} theme={theme} expandable />;
   const line = onPressTitle ? (
-    <Pressable accessibilityRole="link" accessibilityLabel={titleHint} onPress={onPressTitle}>
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={titleHint}
+      onPress={onPressTitle}
+      onHoverIn={() => onTitleHover?.(true)}
+      onHoverOut={() => onTitleHover?.(false)}
+    >
       {title}
     </Pressable>
   ) : (
