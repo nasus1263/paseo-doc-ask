@@ -138,6 +138,9 @@ ${notes?.message?.note ?? ""}`);
     .filter((note) => note.meta.comment)
     .sort((a, b) => Number(a.meta.sent ?? false) - Number(b.meta.sent ?? false));
 
+  // A sent instruction is struck through instead of labelled.
+  const struck = { color: theme.colors.foregroundMuted, textDecorationLine: "line-through" as const };
+
   const row = (note: Footnote) => {
     const [title = "", ...rest] = note.content.split("\n");
     // An instruction shows no number in the answer: list it by its text, then its passage.
@@ -163,19 +166,30 @@ ${notes?.message?.note ?? ""}`);
           setFocusRequest((n) => n + 1);
         }}
       >
-        <Text style={[styles.number, sent && { color: theme.colors.accent }]}>
-          {sent ? "✓" : instruction ? "•" : note.number}
-        </Text>
+        {instruction && actions.toggleSent ? (
+          // The mark switches whether the instruction counts as sent.
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={sent ? "보내지 않은 것으로 표시" : "보낸 것으로 표시"}
+            onPress={() => actions.toggleSent?.(note.label)}
+            style={({ hovered }: PressState) => ({ borderRadius: 4, backgroundColor: hovered ? theme.colors.surface2 : "transparent" })}
+          >
+            <Text style={[styles.number, sent && { color: theme.colors.accent }]}>{sent ? "✓" : "•"}</Text>
+          </Pressable>
+        ) : (
+          <Text style={[styles.number, sent && { color: theme.colors.accent }]}>
+            {sent ? "✓" : instruction ? "•" : note.number}
+          </Text>
+        )}
         <View style={styles.body}>
           {instruction ? (
             <>
-              <Text style={[styles.text, sent && { color: theme.colors.foregroundMuted }]} numberOfLines={2}>
+              <Text style={[styles.text, sent && struck]} numberOfLines={2}>
                 {rest.join(" ").trim()}
               </Text>
-              <Text style={styles.memo} numberOfLines={1}>
+              <Text style={[styles.memo, sent && struck]} numberOfLines={1}>
                 {note.meta.footnote ? `각주(${note.meta.footnote.title}) 중 ` : ""}“
                 {note.meta.footnote?.quote ?? note.meta.anchor?.quote ?? note.passage ?? title.replace(/\*\*/g, "")}”
-                {sent ? " · 보냄" : ""}
               </Text>
             </>
           ) : (

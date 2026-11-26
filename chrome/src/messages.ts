@@ -115,5 +115,6 @@ export type PanelRequest =
     }
   | { type: "note.delete"; label: string }
   | { type: "note.exclude"; label: string }
+  | { type: "note.sent"; label: string }
   | { type: "message.close" }
   | { type: "permission"; id: string; allow: boolean };

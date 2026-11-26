@@ -102,6 +102,7 @@ class ChatController {
       },
       toggleBookmark: (label) => void this.changeMeta(label, toggledBookmark),
       toggleExcluded: (label) => void this.changeMeta(label, (meta) => ({ ...meta, excluded: !meta.excluded })),
+      toggleSent: (label) => void this.changeMeta(label, (meta) => ({ ...meta, sent: !meta.sent })),
       addComment: (selection, comment, { excluded, images }) =>
         this.addFootnoteComment(selection.label, selection.text, comment, excluded, images),
       editComment: (label, comment, { excluded, images }) => this.editComment(label, comment, excluded, images),

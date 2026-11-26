@@ -248,7 +248,15 @@ class PageNotes {
 
   /** Holds an unsent note back from the next question, or lets it go again. */
   async toggleExcluded(label: string): Promise<void> {
-    const change = (meta: NoteMeta): NoteMeta => ({ ...meta, excluded: !meta.excluded });
+    await this.changeMeta(label, (meta) => ({ ...meta, excluded: !meta.excluded }));
+  }
+
+  /** Marks a note as sent, or as unsent again so it goes out with the next question. */
+  async toggleSent(label: string): Promise<void> {
+    await this.changeMeta(label, (meta) => ({ ...meta, sent: !meta.sent }));
+  }
+
+  private async changeMeta(label: string, change: (meta: NoteMeta) => NoteMeta): Promise<void> {
     let failure: string | null;
     try {
       failure = await this.update((latest) => {

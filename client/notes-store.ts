@@ -36,6 +36,8 @@ export interface NotesActions {
   toggleBookmark(label: string): void;
   /** Holds an unsent instruction back from the next message, or lets it go again. Chat only. */
   toggleExcluded?(label: string): void;
+  /** Marks instruction `label` as sent, or as unsent again so it goes out with the next message. */
+  toggleSent?(label: string): void;
   /**
    * Adds the reader's instruction on a passage of a footnote. Chat only. Returns an error
    * message, or null when saved.

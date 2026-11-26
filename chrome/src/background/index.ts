@@ -230,6 +230,9 @@ async function handlePanel(request: PanelRequest): Promise<void> {
     case "note.exclude":
       void page?.toggleExcluded(request.label);
       return;
+    case "note.sent":
+      void page?.toggleSent(request.label);
+      return;
     case "message.close":
       page?.set({ message: null });
       return;

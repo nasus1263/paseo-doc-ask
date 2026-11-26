@@ -64,7 +64,9 @@ export function DirectiveList({
         const sent = note?.meta.sent === true;
         const excluded = note?.meta.excluded === true;
         // A sent message's list is all sent; only a deletion since is worth telling there.
-        const status = gone ? " · 삭제됨" : sent && !readOnly ? " · 보냄" : "";
+        const status = gone ? " · 삭제됨" : "";
+        // A sent instruction is struck through instead of labelled.
+        const struck = sent && !readOnly ? { textDecorationLine: "line-through" as const } : null;
         return (
           <Pressable
             key={entry.label}
@@ -85,10 +87,20 @@ export function DirectiveList({
               textAlign: "left",
             })}
           >
-            {readOnly ? null : gone || sent ? (
+            {readOnly ? null : gone ? (
               <View style={{ width: 26, height: 26, alignItems: "center", justifyContent: "center" }}>
-                <Icon name={sent ? "Check" : "X"} size={15} color={theme.colors.foregroundMuted} />
+                <Icon name="X" size={15} color={theme.colors.foregroundMuted} />
               </View>
+            ) : sent ? (
+              <IconButton
+                icon="Check"
+                label="보냄. 누르면 보내지 않은 것으로 표시"
+                theme={theme}
+                align="left"
+                color={theme.colors.foregroundMuted}
+                onPress={() => controller.actions.toggleSent?.(entry.label)}
+                onHoverChange={onHoverChange}
+              />
             ) : (
               <IconButton
                 icon={excluded ? "Ban" : "Send"}
@@ -107,11 +119,12 @@ export function DirectiveList({
                   color: gone || (!readOnly && (excluded || sent)) ? theme.colors.foregroundMuted : theme.colors.foreground,
                   fontSize: 13,
                   lineHeight: 18,
+                  ...struck,
                 }}
               >
                 {entry.comment || "(구절만 가리킴)"}
               </Text>
-              <Text numberOfLines={1} style={muted}>
+              <Text numberOfLines={1} style={[muted, struck]}>
                 [{answerAge(entry.turnsAgo)}] “{entry.quote.replace(/\s+/g, " ")}”{status}
               </Text>
             </View>

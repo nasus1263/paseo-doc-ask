@@ -322,17 +322,29 @@ function NotesList({
   const item = (note: Footnote) => {
     const { kind, subject } = noteTitle(note);
     const sent = note.meta.comment === true && note.meta.sent === true;
-    const shown = note.passage && note.passage !== subject.replace(/…$/, "") ? note.passage : null;
-    const passage = sent ? `${shown ?? ""}${shown ? " · " : ""}보냄` : shown;
+    const passage = note.passage && note.passage !== subject.replace(/…$/, "") ? note.passage : null;
+    const icon = sent ? "✓" : (KIND_ICON[kind] ?? "•");
     return (
-      <div key={note.label} className="item-row">
+      <div key={note.label} className={`item-row ${sent ? "sent" : ""}`}>
+        {note.meta.comment && (
+          // A 지시's mark switches whether it counts as sent; a sent one is struck through.
+          <button
+            className="kind kind-toggle"
+            title={sent ? "보냄. 누르면 보내지 않은 것으로 표시" : "누르면 보낸 것으로 표시"}
+            onClick={() => send({ type: "note.sent", label: note.label })}
+          >
+            {icon}
+          </button>
+        )}
         <button
           className={`item ${note.label === openLabel ? "open" : ""} ${sent ? "sent" : ""}`}
           onClick={() => (note.label === openLabel ? send({ type: "message.close" }) : send({ type: "note.open", label: note.label }))}
         >
-          <span className="kind" title={sent ? "보낸 지시" : kind}>
-            {sent ? "✓" : (KIND_ICON[kind] ?? "•")}
-          </span>
+          {!note.meta.comment && (
+            <span className="kind" title={kind}>
+              {icon}
+            </span>
+          )}
           <span className="text">
             <span className="subject">{subject}</span>
             {passage && <span className="passage">{passage}</span>}
