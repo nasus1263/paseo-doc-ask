@@ -56,7 +56,8 @@ export function DirectiveList({
     );
   }
   return (
-    <ScrollView style={{ maxHeight: 320 }} contentContainerStyle={{ paddingVertical: 4 }}>
+    // Shrinks with a floating parent that has less room than that.
+    <ScrollView style={{ maxHeight: 320, flexShrink: 1 }} contentContainerStyle={{ paddingVertical: 4 }}>
       {entries.map((entry) => {
         const note = current.get(entry.label);
         const gone = !note;
