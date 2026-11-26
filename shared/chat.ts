@@ -13,6 +13,7 @@ import {
   COMMENT_OPEN,
   type Footnote,
   type FootnotePassage,
+  locateRendered,
   MARK_CLOSE,
   MARK_OPEN,
   type Mark,
@@ -69,7 +70,7 @@ export const directivesSource = defineAttachmentSource({
 });
 
 const DIRECTIVES_HEADER =
-  "[이전 답변에 대한 사용자 지시] 각 소제목은 그 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 각 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다. 인용 안에 \"각주(…) 중:\"과 이중 인용(> >)이 있으면, 그 지시는 답변 구절 자체가 아니라 사용자가 그 구절에 대해 따로 받은 AI 해설(각주)의 그 부분에 대한 것이다.";
+  "[이전 답변에 대한 사용자 지시] 각 소제목은 그 답변이 몇 턴 전 답변인지(직전 답변 = 1턴 전)이고, 그 아래 각 인용(>)은 그 답변의 구절, 그 아래가 그 구절에 대한 지시다. 인용 안에 \"그 중:\"과 한 단계 더 깊은 인용이 있으면, 바깥 인용은 구절이 든 단락(길면 앞뒤를 …로 자름)이고 지시는 안쪽 인용의 구절에 대한 것이다. 인용 안에 \"각주(…) 중:\"과 이중 인용(> >)이 있으면, 그 지시는 답변 구절 자체가 아니라 사용자가 그 구절에 대해 따로 받은 AI 해설(각주)의 그 부분에 대한 것이다.";
 
 /**
  * The attachment carrying `pending` instructions; its id changes whenever what goes out does.
@@ -287,6 +288,8 @@ interface QuotedComment {
   comment: string;
   /** Set when the comment is on a passage of the footnote on `quote`, not on `quote` itself. */
   footnote?: Pick<FootnotePassage, "title" | "quote">;
+  /** The paragraph around the passage the comment is on (`paragraphAround`), when known. */
+  context?: string;
 }
 
 const quoteLines = (text: string, prefix: string) =>
@@ -295,16 +298,68 @@ const quoteLines = (text: string, prefix: string) =>
     .map((line) => `${prefix}${line}`)
     .join("\n");
 
+/** `passage` quoted with `prefix`; with its paragraph `context`, that quoted and the passage nested under it. */
+function quoteInContext(passage: string, context: string | undefined, prefix: string): string {
+  if (!context) return quoteLines(passage, prefix);
+  return `${quoteLines(context, prefix)}\n${prefix.trimEnd()}\n${prefix}그 중:\n${quoteLines(passage, `${prefix}> `)}`;
+}
+
+/** Characters of a paragraph kept on each side of the passage. */
+const CONTEXT_CHARS = 200;
+/** A line that starts a block of its own: a list item, heading or table row. */
+const STARTS_BLOCK = /^\s*(?:[-*+]\s|\d+[.)]\s|#|\|)/;
+/** A line that is a block by itself: a heading or table row. */
+const ONE_LINE_BLOCK = /^\s*(?:#|\|)/;
+
+/**
+ * The block of Markdown `text` that `range` lies in, for showing where a passage comes from: its
+ * paragraph, list item or table row, cut to `CONTEXT_CHARS` on each side of the passage. Null when
+ * the passage is the whole block.
+ */
+export function paragraphAround(text: string, range: TextRange): string | null {
+  const lines = text.split("\n");
+  const starts: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    starts.push(offset);
+    offset += line.length + 1;
+  }
+  const lineOf = (at: number) => {
+    let i = 0;
+    while (i + 1 < starts.length && starts[i + 1] <= at) i++;
+    return i;
+  };
+  let top = lineOf(range.from);
+  let bottom = lineOf(Math.max(range.from, range.to - 1));
+  while (top > 0 && !STARTS_BLOCK.test(lines[top]) && lines[top - 1].trim() !== "" && !ONE_LINE_BLOCK.test(lines[top - 1])) top--;
+  while (
+    bottom + 1 < lines.length &&
+    !ONE_LINE_BLOCK.test(lines[bottom]) &&
+    lines[bottom + 1].trim() !== "" &&
+    !STARTS_BLOCK.test(lines[bottom + 1])
+  ) {
+    bottom++;
+  }
+  let before = text.slice(starts[top], range.from);
+  let after = text.slice(range.to, starts[bottom] + lines[bottom].length);
+  if (before.length > CONTEXT_CHARS) before = `…${before.slice(-CONTEXT_CHARS)}`;
+  if (after.length > CONTEXT_CHARS) after = `${after.slice(0, CONTEXT_CHARS)}…`;
+  const passage = text.slice(range.from, range.to);
+  const paragraph = `${before}${passage}${after}`.trim();
+  return paragraph === passage.trim() ? null : paragraph;
+}
+
 /**
  * Each passage quoted, followed by its comment. A comment on a footnote's passage quotes the
- * answer's passage, then, nested under the footnote's title, the footnote's passage.
+ * answer's passage, then, nested under the footnote's title, the footnote's passage. With its
+ * `context`, the passage is quoted inside its paragraph.
  */
 function quoteComments(entries: QuotedComment[]): string {
   return entries
-    .map(({ quote, comment, footnote }) => {
+    .map(({ quote, comment, footnote, context }) => {
       const quoted = footnote
-        ? `${quoteLines(quote, "> ")}\n>\n> 각주(${footnote.title}) 중:\n${quoteLines(footnote.quote, "> > ")}`
-        : quoteLines(quote, "> ");
+        ? `${quoteLines(quote, "> ")}\n>\n> 각주(${footnote.title}) 중:\n${quoteInContext(footnote.quote, context, "> > ")}`
+        : quoteInContext(quote, context, "> ");
       // An empty comment only points at the passage.
       return comment ? `${quoted}\n\n${comment}` : quoted;
     })
@@ -424,17 +479,38 @@ function unsentByAnswer(notes: Footnote[], answers: ReadonlyMap<string, AnswerIn
     return {
       turnsAgo,
       first: Math.min(...group.map((note) => Number(note.label) || 0)),
-      entries: ordered.map((note) => ({
-        label: note.label,
-        quote: (note.meta.anchor as NoteAnchor).quote,
-        comment: commentOf(note),
-        footnote: note.meta.footnote,
-      })),
+      entries: ordered.map((note) => {
+        const context = contextOf(note, notes, text);
+        return {
+          label: note.label,
+          quote: (note.meta.anchor as NoteAnchor).quote,
+          comment: commentOf(note),
+          footnote: note.meta.footnote,
+          ...(context ? { context } : {}),
+        };
+      }),
     };
   });
   // Oldest answer first; one of unknown age lies beyond the turns looked at, so it comes first.
   answersInOrder.sort((a, b) => (b.turnsAgo ?? Infinity) - (a.turnsAgo ?? Infinity) || a.first - b.first);
   return answersInOrder;
+}
+
+/**
+ * The paragraph around the passage instruction `note` is on: in the footnote it was made on, or
+ * else in the answer `text`. Undefined when that text is not known or the passage is not found.
+ */
+function contextOf(note: Footnote, notes: Footnote[], text: string | undefined): string | undefined {
+  const footnote = note.meta.footnote;
+  if (footnote) {
+    const body = notes.find((n) => n.label === footnote.label)?.content;
+    if (!body) return undefined;
+    const at = body.indexOf(footnote.quote);
+    const range = at !== -1 ? { from: at, to: at + footnote.quote.length } : locateRendered(body, footnote.quote);
+    return (range && paragraphAround(body, range)) ?? undefined;
+  }
+  const range = text ? anchorRange(text, note.meta.anchor as NoteAnchor) : null;
+  return (range && text && paragraphAround(text, range)) ?? undefined;
 }
 
 /**

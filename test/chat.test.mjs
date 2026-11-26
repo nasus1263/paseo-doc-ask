@@ -15,6 +15,7 @@ import {
   sentDirectives,
   messageKey,
   markSent,
+  paragraphAround,
   unsentComments,
   unsentDirectives,
 } from "../shared/chat.ts";
@@ -143,7 +144,9 @@ test("unsentComments quotes only the reader's comments not sent yet, and markSen
   ]);
   assert.equal(
     pending.block,
-    "### 3턴 전 답변\n\n> 다른\n\n무관\n\n### 직전 답변\n\n> 멱등성\n\n동의함\n\n> 캐시\n\n예시 필요",
+    "### 3턴 전 답변\n\n> 다른 답\n>\n> 그 중:\n> > 다른\n\n무관\n\n### 직전 답변\n\n" +
+      "> 멱등성은 중요하다. 캐시는 어렵다.\n>\n> 그 중:\n> > 멱등성\n\n동의함\n\n" +
+      "> 멱등성은 중요하다. 캐시는 어렵다.\n>\n> 그 중:\n> > 캐시\n\n예시 필요",
   );
 
   // A list for switching them shows held-back ones too, in the same order.
@@ -212,7 +215,11 @@ test("an instruction on a footnote's passage goes out with its answer, quoting b
 
   const pending = unsentComments(chatNotes(result.comments), new Map([["m", { text, turnsAgo: 1 }]]));
   assert.deepEqual(pending.labels, [result.id]);
-  assert.equal(pending.block, "### 직전 답변\n\n> 멱등성\n>\n> 각주(설명: 멱등성) 중:\n> > 여러 번 보내도\n\n예시로");
+  // The footnote's paragraph goes with its passage; the answer's passage stays alone.
+  assert.equal(
+    pending.block,
+    "### 직전 답변\n\n> 멱등성\n>\n> 각주(설명: 멱등성) 중:\n> > 같은 요청을 여러 번 보내도 결과가 같다.\n> >\n> > 그 중:\n> > > 여러 번 보내도\n\n예시로",
+  );
   assert.deepEqual(pending.items, [{ quote: "여러 번 보내도", comment: "예시로", turnsAgo: 1 }]);
   // Painted in the side panel, not on the answer: the answer keeps only the explanation.
   assert.equal(chatMarks(text, "m", chatNotes(result.comments)).marks.filter((mark) => mark.comment).length, 0);
@@ -240,7 +247,11 @@ test("unsentComments sends comments on answers of unknown age first", () => {
   let comments = annotateChat("", "옛 답", "old", { from: 0, to: 1 }, "주석", "옛", "옛 지시", { comment: true }).comments;
   comments = annotateChat(comments, "새 답", "new", { from: 0, to: 1 }, "주석", "새", "새 지시", { comment: true }).comments;
   const pending = unsentComments(chatNotes(comments), new Map([["new", { text: "새 답", turnsAgo: 1 }]]));
-  assert.equal(pending.block, "### 이전 답변(시점 확인 안 됨)\n\n> 옛\n\n옛 지시\n\n### 직전 답변\n\n> 새\n\n새 지시");
+  // The old answer's text is not known, so its passage goes without a paragraph.
+  assert.equal(
+    pending.block,
+    "### 이전 답변(시점 확인 안 됨)\n\n> 옛\n\n옛 지시\n\n### 직전 답변\n\n> 새 답\n>\n> 그 중:\n> > 새\n\n새 지시",
+  );
 });
 
 test("answerAges counts user messages after each answer", () => {
@@ -263,7 +274,35 @@ test("an empty comment sends only its quoted passage", () => {
   const comments = annotateChat("", "멱등성은 중요하다.", "m", { from: 0, to: 3 }, "지시", "멱등성", "", { comment: true }).comments;
   const pending = unsentComments(chatNotes(comments), new Map([["m", { text: "멱등성은 중요하다.", turnsAgo: 1 }]]));
   assert.deepEqual(pending.items, [{ quote: "멱등성", comment: "", turnsAgo: 1 }]);
-  assert.equal(pending.block, "### 직전 답변\n\n> 멱등성");
+  assert.equal(pending.block, "### 직전 답변\n\n> 멱등성은 중요하다.\n>\n> 그 중:\n> > 멱등성");
+});
+
+test("paragraphAround takes the paragraph, list item or table row, cut around the passage", () => {
+  const around = (text, quote) => {
+    const from = text.indexOf(quote);
+    return paragraphAround(text, { from, to: from + quote.length });
+  };
+  const text = [
+    "## 남은 점",
+    "- **아는 것도 검색합니다.** 매번 검색을 겁니다.",
+    "  이어지는 줄.",
+    "- 다음 항목",
+    "",
+    "| 케이스 | 결과 |",
+    "|---|---|",
+    "| 인사 | 0/4 |",
+    "| 축제 | 4/4 |",
+    "",
+    "첫 줄",
+    "둘째 줄",
+  ].join("\n");
+  assert.equal(around(text, "매번 검색을"), "- **아는 것도 검색합니다.** 매번 검색을 겁니다.\n  이어지는 줄.");
+  assert.equal(around(text, "0/4"), "| 인사 | 0/4 |");
+  assert.equal(around(text, "둘째"), "첫 줄\n둘째 줄");
+  // The whole block selected: nothing to add.
+  assert.equal(around(text, "- 다음 항목"), null);
+  const long = `${"가".repeat(300)}중심${"나".repeat(300)}`;
+  assert.equal(around(long, "중심"), `…${"가".repeat(200)}중심${"나".repeat(200)}…`);
 });
 
 test("unsentComments leaves out comments held back, until they are let go again", () => {
