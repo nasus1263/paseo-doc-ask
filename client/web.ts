@@ -1582,68 +1582,34 @@ function sentChip(target: unknown): { element: unknown; item: PillItem; agentId:
   return null;
 }
 
-interface StyledElement extends DomElement {
-  parentElement: StyledElement | null;
-}
-interface ComputedStyle {
-  transform: string;
-  filter: string;
-  perspective: string;
-  contain: string;
-  willChange: string;
-  overflowX: string;
-  overflowY: string;
+interface MovableElement {
+  parentElement: MovableElement | null;
+  nextSibling: unknown;
+  appendChild(child: unknown): void;
+  insertBefore(child: unknown, before: unknown): void;
 }
 
-/** Where a fixed panel really lands, and the part of the window it can show in. */
-export interface PanelFrame {
-  /** How far the panel landed from where its style put it, as when a transformed ancestor holds it. */
-  offsetX: number;
-  offsetY: number;
-  /** The visible area: the window, cut by the clipping boxes of the ancestor that holds the panel. */
-  bounds: { left: number; top: number; right: number; bottom: number };
-}
+/** The keys React puts on the element it renders the app into. */
+const REACT_ROOT_KEYS = ["__reactContainer$", "_reactRootContainer"];
 
 /**
- * Measures the fixed-position panel `node`, styled at `placed` (left and top in window terms).
- * A transformed ancestor makes a fixed element sit relative to it and be clipped with it, so
- * the offset and the visible bounds let the panel be moved where it shows whole. Null off the web.
+ * Moves `node` (a view React renders) to the end of the element React renders the app into, so
+ * a fixed position is the window's: an ancestor with a transform, even a moving one, would
+ * otherwise hold and clip it. Events still reach React there, since React listens on that
+ * element. Returns the function that puts the node back, which must run before React removes
+ * it. A no-op off the web, or when the app's root is not found.
  */
-export function measurePanelFrame(node: unknown, placed: { left: number; top: number }): PanelFrame | null {
-  if (Platform.OS !== "web" || !node) return null;
-  const view = globalThis as unknown as {
-    innerWidth: number;
-    innerHeight: number;
-    getComputedStyle(element: unknown): ComputedStyle;
-  };
-  const element = node as StyledElement;
-  const box = element.getBoundingClientRect();
-  const bounds = { left: 0, top: 0, right: view.innerWidth, bottom: view.innerHeight };
-  // The ancestor a fixed element is held by, if any; it and its clipping ancestors cut the view.
-  let holder: StyledElement | null = null;
-  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
-    const style = view.getComputedStyle(parent);
-    if (
-      style.transform !== "none" ||
-      style.filter !== "none" ||
-      style.perspective !== "none" ||
-      /paint|layout|strict|content/.test(style.contain) ||
-      /transform|filter|perspective/.test(style.willChange)
-    ) {
-      holder = parent;
-      break;
-    }
+export function liftToReactRoot(node: unknown): () => void {
+  if (Platform.OS !== "web" || !node) return () => {};
+  const element = node as MovableElement;
+  const home = element.parentElement;
+  let root = home;
+  while (root && !Object.keys(root).some((key) => REACT_ROOT_KEYS.some((prefix) => key.startsWith(prefix)))) {
+    root = root.parentElement;
   }
-  for (let parent = holder; parent; parent = parent.parentElement) {
-    const style = view.getComputedStyle(parent);
-    if (style.overflowX === "visible" && style.overflowY === "visible") continue;
-    const clip = parent.getBoundingClientRect();
-    bounds.left = Math.max(bounds.left, clip.left);
-    bounds.top = Math.max(bounds.top, clip.top);
-    bounds.right = Math.min(bounds.right, clip.right);
-    bounds.bottom = Math.min(bounds.bottom, clip.bottom);
-  }
-  return { offsetX: box.left - placed.left, offsetY: box.top - placed.top, bounds };
+  if (!home || !root || root === home) return () => {};
+  root.appendChild(element);
+  return () => home.appendChild(element);
 }
 
 /** A chip the pointer came onto, and where it is in the window. */

@@ -15,8 +15,7 @@ import { composerPrompt, lastUserMessage } from "./host";
 import {
   CHIP_PANEL_ID,
   type ChipHit,
-  measurePanelFrame,
-  type PanelFrame,
+  liftToReactRoot,
   type PillHover,
   type PillItem,
   watchAttachmentHover,
@@ -235,6 +234,9 @@ const CHIP_PANEL_MARGIN = 8;
  * While the pointer is on the instructions chip, or on this panel, the chip's instructions float
  * above it as a list: the same list as the "지시 포함" pill's popover. Paseo gives the chip no
  * tooltip or press of its own, so this follows the pointer on the page (web only).
+ *
+ * The panel's view is lifted to the app's root element (`liftToReactRoot`): inside the composer,
+ * a transformed ancestor would hold a fixed box and clip it, and move it as it animates.
  */
 function ChipPanel({ theme }: { theme: Theme }) {
   const me = useRef(Symbol("chip-panel")).current;
@@ -261,66 +263,63 @@ function ChipPanel({ theme }: { theme: Theme }) {
       setOpen(null);
     };
   }, [owner]);
-  // The panel is drawn once out of sight to learn where a fixed box really lands and what part of
-  // the window shows it (a transformed ancestor holds and clips it), then placed to show whole.
+  // The view stays mounted while this item owns the panel, so it is lifted once and put back
+  // before React removes its placeholder.
   const panel = useRef<View>(null);
-  const [frame, setFrame] = useState<{ seq: number; frame: PanelFrame } | null>(null);
+  useLayoutEffect(() => (owner ? liftToReactRoot(panel.current) : undefined), [owner]);
   const [height, setHeight] = useState(0);
-  useLayoutEffect(() => {
-    if (!open || frame?.seq === open.hover.seq) return;
-    const { width, height: windowHeight } = Dimensions.get("window");
-    const measured = measurePanelFrame(panel.current, { left: 0, top: 0 });
-    // The panel mounts anew for each chip and reports its height again.
-    setHeight(0);
-    setFrame({
-      seq: open.hover.seq,
-      frame: measured ?? { offsetX: 0, offsetY: 0, bounds: { left: 0, top: 0, right: width, bottom: windowHeight } },
-    });
-  });
-  if (!owner || !open) return null;
-  const { rect, seq, chip } = open.hover;
-  const sent = chip.sentTo ? { text: chip.item.text, labels: directiveLabelsOf(chip.item.url) } : undefined;
-  const fitted = frame?.seq === seq ? frame.frame : null;
-  const bounds = fitted?.bounds ?? { left: 0, top: 0, right: DIRECTIVE_LIST_WIDTH + 16, bottom: 0 };
-  const width = Math.max(0, Math.min(DIRECTIVE_LIST_WIDTH, bounds.right - bounds.left - 2 * CHIP_PANEL_MARGIN));
-  const left = Math.max(bounds.left + CHIP_PANEL_MARGIN, Math.min(rect.left, bounds.right - width - CHIP_PANEL_MARGIN));
-  // Above the chip, as over the composer; below it when there is not room enough above.
-  const roomAbove = rect.top - bounds.top - CHIP_PANEL_GAP - CHIP_PANEL_MARGIN;
-  const roomBelow = bounds.bottom - rect.bottom - CHIP_PANEL_GAP - CHIP_PANEL_MARGIN;
-  const below = roomAbove < Math.min(height, CHIP_PANEL_MIN_ROOM) && roomBelow > roomAbove;
-  const maxHeight = Math.max(0, below ? roomBelow : roomAbove);
-  const shown = Math.min(height, maxHeight);
-  const top = below ? rect.bottom + CHIP_PANEL_GAP : rect.top - CHIP_PANEL_GAP - shown;
-  const place = fitted
-    ? { left: left - fitted.offsetX, top: top - fitted.offsetY, width, maxHeight, opacity: height > 0 ? 1 : 0 }
-    : { left: 0, top: 0, width: DIRECTIVE_LIST_WIDTH, opacity: 0 };
+  if (!owner) return null;
+
+  const hover = open?.hover;
+  const sent =
+    hover?.chip.sentTo ? { text: hover.chip.item.text, labels: directiveLabelsOf(hover.chip.item.url) } : undefined;
+  let place: object = { display: "none" };
+  if (hover) {
+    const { rect } = hover;
+    const { width: windowWidth, height: windowHeight } = Dimensions.get("window");
+    const width = Math.max(0, Math.min(DIRECTIVE_LIST_WIDTH, windowWidth - 2 * CHIP_PANEL_MARGIN));
+    const left = Math.max(CHIP_PANEL_MARGIN, Math.min(rect.left, windowWidth - width - CHIP_PANEL_MARGIN));
+    // Above the chip, as over the composer; below it when there is not room enough above.
+    const roomAbove = rect.top - CHIP_PANEL_GAP - CHIP_PANEL_MARGIN;
+    const roomBelow = windowHeight - rect.bottom - CHIP_PANEL_GAP - CHIP_PANEL_MARGIN;
+    const below = roomAbove < Math.min(height, CHIP_PANEL_MIN_ROOM) && roomBelow > roomAbove;
+    const maxHeight = Math.max(0, below ? roomBelow : roomAbove);
+    const top = below ? rect.bottom + CHIP_PANEL_GAP : rect.top - CHIP_PANEL_GAP - Math.min(height, maxHeight);
+    place = { left, top, width, maxHeight, opacity: height > 0 ? 1 : 0 };
+  }
   return (
-    <View
-      key={seq}
-      ref={panel}
-      testID={CHIP_PANEL_ID}
-      onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
-      style={
-        {
-          position: "fixed",
-          ...place,
-          overflow: "hidden",
-          zIndex: 1000,
-          borderRadius: 8,
-          borderWidth: 1,
-          borderColor: theme.colors.border,
-          backgroundColor: theme.colors.surface2,
-          shadowColor: "#000",
-          shadowOpacity: 0.2,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: 4 },
-        } as unknown as ViewStyle
-      }
-    >
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, paddingHorizontal: 12, paddingTop: 8 }}>
-        {sent ? "이 메시지에 실려 보낸 지시" : "다음 메시지에 실을 지시"}
-      </Text>
-      <DirectiveList key={seq} agentId={open.agentId} theme={theme} sent={sent} onJump={() => setOpen(null)} />
+    // The placeholder stays where React put it; only the panel inside is lifted.
+    <View>
+      <View
+        ref={panel}
+        testID={CHIP_PANEL_ID}
+        onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
+        style={
+          {
+            position: "fixed",
+            ...place,
+            overflow: "hidden",
+            zIndex: 1000,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: theme.colors.border,
+            backgroundColor: theme.colors.surface2,
+            shadowColor: "#000",
+            shadowOpacity: 0.2,
+            shadowRadius: 12,
+            shadowOffset: { width: 0, height: 4 },
+          } as unknown as ViewStyle
+        }
+      >
+        {hover && open ? (
+          <>
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11, paddingHorizontal: 12, paddingTop: 8 }}>
+              {sent ? "이 메시지에 실려 보낸 지시" : "다음 메시지에 실을 지시"}
+            </Text>
+            <DirectiveList key={hover.seq} agentId={open.agentId} theme={theme} sent={sent} onJump={() => setOpen(null)} />
+          </>
+        ) : null}
+      </View>
     </View>
   );
 }
