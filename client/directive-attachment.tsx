@@ -8,7 +8,7 @@ import {
   directivesSource,
 } from "../shared/chat";
 import { chatAgentIds, existingChatController, onChatChange } from "./chat-controller";
-import { chatAnnotationsEnabled, includeCommentsEnabled, onChatSettingsChange } from "./chat-toggle";
+import { chatAnnotationsEnabled, includeCommentsEnabled, onChatSettingsChange, setIncludeComments } from "./chat-toggle";
 import { DIRECTIVE_LIST_WIDTH, DirectiveList } from "./directive-list";
 import type { Theme } from "./doc-ask-panel";
 import { composerPrompt, lastUserMessage } from "./host";
@@ -29,8 +29,8 @@ import {
  *
  * Paseo clears the composer's attachments when the message goes out, and also when the reader
  * takes the chip off; `settle` tells which. Instructions that went out are marked sent; taking
- * the chip off holds its instructions back, as switching each off in the list does, so the
- * "지시 포함" count drops and the chip does not come back with the next answer.
+ * the chip off turns the "지시 포함" switch off, so the pill says so and the chip does not come
+ * back with the next answer.
  */
 
 interface Attached {
@@ -105,10 +105,9 @@ async function settle(agentId: string, left: Attached, promptBefore: string): Pr
         }
       }
     }
-    const controller = existingChatController(agentId);
-    // Taken off: the instructions stay out of later messages too, until switched on again.
-    if (sent) await controller?.markCommentsSent(left.labels);
-    else await controller?.excludeComments(left.labels);
+    // Taken off: the "지시 포함" switch goes off, which the chip follows, until switched on again.
+    if (sent) await existingChatController(agentId)?.markCommentsSent(left.labels);
+    else await setIncludeComments(false);
   } catch (cause) {
     console.error("[doc-ask] Could not settle the instructions chip", cause);
   } finally {
