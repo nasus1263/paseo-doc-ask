@@ -90,6 +90,8 @@ ${notes?.message?.note ?? ""}`);
         textAlign: "right" as const,
         paddingTop: 2,
       },
+      // The number column's text, centred in the sent toggle instead.
+      mark: { minWidth: 0, paddingTop: 0, textAlign: "center" as const, lineHeight: 18 },
       body: { flex: 1, minWidth: 0, gap: 2 },
       memo: { color: theme.colors.foregroundMuted, fontSize: 12 },
       detailScroll: { flex: 1, minHeight: 0 },
@@ -172,9 +174,17 @@ ${notes?.message?.note ?? ""}`);
             accessibilityRole="button"
             accessibilityLabel={sent ? "보내지 않은 것으로 표시" : "보낸 것으로 표시"}
             onPress={() => actions.toggleSent?.(note.label)}
-            style={({ hovered }: PressState) => ({ borderRadius: 4, backgroundColor: hovered ? theme.colors.surface2 : "transparent" })}
+            // A square as wide as the number column, centred on the first line of text.
+            style={({ hovered }: PressState) => ({
+              width: 18,
+              height: 18,
+              borderRadius: 4,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: hovered ? theme.colors.surface2 : "transparent",
+            })}
           >
-            <Text style={[styles.number, sent && { color: theme.colors.accent }]}>{sent ? "✓" : "•"}</Text>
+            <Text style={[styles.number, styles.mark, sent && { color: theme.colors.accent }]}>{sent ? "✓" : "•"}</Text>
           </Pressable>
         ) : (
           <Text style={[styles.number, sent && { color: theme.colors.accent }]}>
