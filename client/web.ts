@@ -1457,7 +1457,10 @@ export function hideTooltip(): void {
 // that changes them only loses the chips' panel.
 
 const ATTACHMENT_PILL = '[data-testid="composer-plugin-resource-attachment-pill"]';
-const ATTACHMENT_DEPTH = 40;
+/** How far up the React tree to look: Paseo wraps its views in many style layers. */
+const ATTACHMENT_DEPTH = 120;
+/** How far up the page a chip's box is looked for from the element under the pointer. */
+const CHIP_BOX_DEPTH = 12;
 /** The React key Paseo gives a sent message's text attachment chip. */
 const SENT_CHIP_KEY = /^text:(\d+)$/;
 
@@ -1505,34 +1508,75 @@ function composerChip(element: unknown): PillItem | null {
   return null;
 }
 
-/** The sent message chip `target` is in: its element, its attachment and the message's agent. */
+const squeeze = (text: string) => text.replace(/\s+/g, "");
+
+/**
+ * The box of the chip whose text is `label` that `target` sits in: the outermost element around
+ * it whose whole text is the label, and nothing more. Null when `target` is not on such a chip.
+ */
+function chipBox(target: unknown, label: string): unknown {
+  const wanted = squeeze(label);
+  let element = target as { textContent?: string | null; parentElement?: unknown } | null;
+  let box: unknown = null;
+  for (let depth = 0; depth < CHIP_BOX_DEPTH && element; depth += 1) {
+    const text = squeeze(element.textContent ?? "");
+    if (text === wanted) box = element;
+    else if (box || !wanted.includes(text)) break;
+    element = (element.parentElement ?? null) as typeof element;
+  }
+  return box;
+}
+
+/** A sent message's attachment as a chip item, with the text its chip shows; null for others. */
+function sentItem(attachment: unknown): { item: PillItem; label: string } | null {
+  const resource = field(attachment, "externalResource");
+  const title = field(resource, "title");
+  const source = field(resource, "providerLabel");
+  const identifier = field(resource, "identifier");
+  const item = asItem({
+    id: field(resource, "id"),
+    text: field(attachment, "text"),
+    url: field(resource, "url"),
+    resourceType: field(resource, "resourceType"),
+  });
+  return item && typeof title === "string" ? { item, label: `${title}${String(source ?? "")} ${String(identifier ?? "")}` } : null;
+}
+
+/**
+ * The sent message chip `target` is in: its element, its attachment and the message's agent.
+ * The chip is told by its React key; failing that, by its title among the message's attachments.
+ */
 function sentChip(target: unknown): { element: unknown; item: PillItem; agentId: string } | null {
   let fiber = fiberOf(target);
   let host: unknown = null;
-  let chip: { element: unknown; index: number } | null = null;
+  let keyed: { element: unknown; index: number } | null = null;
+  let chip: { element: unknown; item: PillItem } | null = null;
   for (let depth = 0; depth < ATTACHMENT_DEPTH && fiber && typeof fiber === "object"; depth += 1) {
-    if (!chip) {
+    if (!keyed && !chip) {
       // The outermost element below the keyed chip is the chip's box.
       if (typeof Reflect.get(fiber, "type") === "string") host = Reflect.get(fiber, "stateNode");
       const key = Reflect.get(fiber, "key");
       const match = typeof key === "string" ? SENT_CHIP_KEY.exec(key) : null;
-      if (match && host) chip = { element: host, index: Number(match[1]) };
-    } else {
-      const props = field(fiber, "memoizedProps");
-      const attachments = field(props, "attachments");
-      const agentId = field(props, "agentId");
-      if (Array.isArray(attachments) && typeof agentId === "string") {
-        const resource = field(attachments[chip.index], "externalResource");
-        const text = field(attachments[chip.index], "text");
-        const item = asItem({
-          id: field(resource, "id"),
-          text,
-          url: field(resource, "url"),
-          resourceType: field(resource, "resourceType"),
-        });
-        return item ? { element: chip.element, item, agentId } : null;
-      }
+      if (match && host) keyed = { element: host, index: Number(match[1]) };
     }
+    const props = field(fiber, "memoizedProps");
+    const attachments = field(props, "attachments");
+    if (!chip && Array.isArray(attachments)) {
+      const byKey = keyed ? sentItem(attachments[keyed.index]) : null;
+      if (byKey && keyed) chip = { element: keyed.element, item: byKey.item };
+      for (const attachment of chip ? [] : attachments) {
+        const found = sentItem(attachment);
+        const element = found ? chipBox(target, found.label) : null;
+        if (found && element) {
+          chip = { element, item: found.item };
+          break;
+        }
+      }
+      if (!chip) return null;
+    }
+    // The message names its agent; above it, so does the agent's view.
+    const agentId = field(props, "agentId");
+    if (chip && typeof agentId === "string" && agentId) return { ...chip, agentId };
     fiber = Reflect.get(fiber, "return");
   }
   return null;
@@ -1584,23 +1628,27 @@ export function watchAttachmentHover(
     const sent = target ? sentChip(target) : null;
     return sent ? { element: sent.element, chip: { item: sent.item, sentTo: sent.agentId } } : null;
   };
+  /** Opens the panel for `hit` unless it is open for it already. */
+  const show = (hit: { element: unknown; chip: ChipHit }) => {
+    cancelClose();
+    if (hit.element === shown) return;
+    shown = hit.element;
+    const box = (hit.element as DomElement).getBoundingClientRect();
+    onChange({ seq: ++pillHoverSeq, chip: hit.chip, rect: { left: box.left, top: box.top, right: box.right, bottom: box.bottom } });
+  };
   const onOver: DomListener = (event) => {
     const target = event.target as { closest?: (selector: string) => unknown } | null;
     if (target?.closest?.(panelSelector)) return cancelClose();
     const hit = hitAt(target);
-    if (hit && accept(hit.chip)) {
-      cancelClose();
-      if (hit.element === shown) return;
-      shown = hit.element;
-      const box = (hit.element as DomElement).getBoundingClientRect();
-      onChange({ seq: ++pillHoverSeq, chip: hit.chip, rect: { left: box.left, top: box.top, right: box.right, bottom: box.bottom } });
-      return;
-    }
+    if (hit && accept(hit.chip)) return show(hit);
     if (shown && !closeTimer) closeTimer = setTimeout(close, CHIP_PANEL_CLOSE_MS);
   };
+  // A press on a chip opens its panel too, as on a touch screen; a press elsewhere closes it.
   const onDown: DomListener = (event) => {
     const target = event.target as { closest?: (selector: string) => unknown } | null;
-    if (target?.closest?.(panelSelector) || hitAt(target)) return;
+    if (target?.closest?.(panelSelector)) return;
+    const hit = hitAt(target);
+    if (hit && accept(hit.chip)) return show(hit);
     close();
   };
   document.addEventListener("pointerover", onOver, true);
