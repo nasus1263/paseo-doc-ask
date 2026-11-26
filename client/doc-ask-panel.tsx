@@ -1107,11 +1107,6 @@ export function FootnoteTooltip({
             {(body) => <Markdown>{body}</Markdown>}
           </TitledUnit>
         ))}
-        {armed ? (
-          <Text style={{ color: theme.colors.statusDanger, fontSize: 12, textAlign: "right" }}>
-            한 번 더 누르면 삭제됩니다
-          </Text>
-        ) : null}
       </ScrollView>
     </Pressable>
   );
