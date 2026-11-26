@@ -757,7 +757,8 @@ function DocAskViewer(props: PluginFilePanelProps) {
           theme={theme}
           nextLabel="다음 질문"
           onOpen={() => {
-            // An instruction opens for editing where it is; other footnotes in the side panel.
+            // The body opens the box on the passage (an instruction's for editing); the title
+            // line opens the footnote in the side panel.
             if (!editRef.current?.(hover.number)) openNote(hover.number);
             overTip.current = false;
             setHover(null);
@@ -898,7 +899,15 @@ function PreviewView({
       },
     );
     revealRef.current = (number) => decorations.current?.reveal(number) ?? Promise.resolve(false);
-    editRef.current = (number) => editNumber.current(number);
+    // From a tooltip: an instruction opens for editing; another footnote opens a fresh box on
+    // its passage.
+    editRef.current = (number) => {
+      if (editNumber.current(number)) return true;
+      const selection = decorations.current?.selectionOf(number);
+      if (!selection) return false;
+      open(selection);
+      return true;
+    };
     return () => {
       revealRef.current = null;
       editRef.current = null;
@@ -906,7 +915,7 @@ function PreviewView({
       decorations.current = null;
       onHoverRef.current(null);
     };
-  }, [overlay, revealRef, editRef]);
+  }, [overlay, revealRef, editRef, open]);
   useEffect(() => {
     decorations.current?.setMarks(marks);
   }, [marks]);

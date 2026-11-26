@@ -98,6 +98,14 @@ export function ChatMessage({
     },
     [controller, open],
   );
+  /** From a tooltip's body: the box on the passage, an instruction's for editing; else the side panel. */
+  const openPassage = (number: number) => {
+    const note = controller.notes().find((n) => n.number === number);
+    if (note?.meta.comment) return openNumber(number);
+    const selection = decorations.current?.selectionOf(number);
+    if (selection) open(selection);
+    else controller.openNoteByNumber(number);
+  };
   useEffect(() => {
     decorations.current = decoratePreview(content.current, content.current, onHover, openNumber);
     return () => {
@@ -243,7 +251,7 @@ export function ChatMessage({
           theme={theme}
           room={room}
           onOpen={() => {
-            openNumber(hoveredNote.number);
+            openPassage(hoveredNote.number);
             overTip.current = false;
             setHover(null);
           }}
