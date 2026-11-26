@@ -8,7 +8,6 @@ import {
   answerAges,
   chatMarks,
   chatNotes,
-  chipLeftWithMessage,
   commentOnFootnote,
   copyComments,
   directiveLabelsOf,
@@ -200,14 +199,6 @@ test("sentDirectives lists what a sent attachment carried, by its labels or by i
   assert.deepEqual(sentDirectives(notes, answers, item.text, null), byLabels);
   // Deleted instructions drop out.
   assert.deepEqual(sentDirectives(notes, answers, item.text, ["2", "9"]).map((e) => e.label), ["2"]);
-});
-
-test("chipLeftWithMessage knows a send only when the text left with the chip", () => {
-  assert.equal(chipLeftWithMessage("질문", ""), true);
-  // Paseo may clear the attachments before the text: text still there tells nothing.
-  assert.equal(chipLeftWithMessage("질문", "질문"), null);
-  assert.equal(chipLeftWithMessage("", ""), null);
-  assert.equal(chipLeftWithMessage("  ", ""), null);
 });
 
 test("an instruction on a footnote's passage goes out with its answer, quoting both passages", () => {

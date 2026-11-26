@@ -2,7 +2,6 @@ import { type PluginComposer, type PluginComposerItemProps, useComposers } from 
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { Dimensions, Text, View, type ViewStyle } from "react-native";
 import {
-  chipLeftWithMessage,
   directiveLabelsOf,
   directivesAttachment,
   directivesAttachmentType,
@@ -12,7 +11,7 @@ import { chatAgentIds, existingChatController, onChatChange } from "./chat-contr
 import { chatAnnotationsEnabled, includeCommentsEnabled, onChatSettingsChange } from "./chat-toggle";
 import { DIRECTIVE_LIST_WIDTH, DirectiveList } from "./directive-list";
 import type { Theme } from "./doc-ask-panel";
-import { lastUserMessage } from "./host";
+import { composerPrompt, lastUserMessage } from "./host";
 import {
   CHIP_PANEL_ID,
   type ChipHit,
@@ -29,10 +28,9 @@ import {
  * instructions and the "지시 포함" switch, and stays off a slash command.
  *
  * Paseo clears the composer's attachments when the message goes out, and also when the reader
- * takes the chip off. A chip that left with the text typed there went out. Otherwise, since Paseo
- * may clear the attachments before the text when it sends, the agent's timeline tells: a new user
- * message within a few seconds means it went out. Instructions that went out are marked sent; a
- * chip taken off stays off until the instructions change.
+ * takes the chip off; `settle` tells which. Instructions that went out are marked sent; taking
+ * the chip off holds its instructions back, as switching each off in the list does, so the
+ * "지시 포함" count drops and the chip does not come back with the next answer.
  */
 
 interface Attached {
@@ -48,8 +46,6 @@ interface AgentState {
   attached: Attached | null;
   /** Deciding where a chip went, or marking its instructions sent: hold off a new chip. */
   settling: boolean;
-  /** The chip the reader took off. */
-  dismissed: string | null;
   /** The composer's text at the last look. */
   prompt: string;
   /** The watcher that reconciles this agent's composer; one at a time. */
@@ -63,15 +59,17 @@ function agentOfChip(item: PillItem): string | null {
   return null;
 }
 
-/** How long after a chip left the timeline is read for the message it went with. */
-const CHECK_DELAYS_MS = [300, 1000, 2500, 5000];
+/** How long after a chip left with no text typed the timeline is read for the message it went with. */
+const CHECK_DELAYS_MS = [300, 1000, 2500];
+/** How long after a chip left the text is read again, once Paseo is done clearing the composer. */
+const PROMPT_SETTLE_MS = 400;
 
 const states = new Map<string, AgentState>();
 const listeners = new Set<() => void>();
 
 function stateOf(agentId: string): AgentState {
   let state = states.get(agentId);
-  if (!state) states.set(agentId, (state = { attached: null, settling: false, dismissed: null, prompt: "", owner: null }));
+  if (!state) states.set(agentId, (state = { attached: null, settling: false, prompt: "", owner: null }));
   return state;
 }
 
@@ -82,15 +80,21 @@ function notify(): void {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Decides where chip `left` went: marks its instructions sent, or keeps it off. `withMessage`
- * true settles it at once; otherwise a new user message in the timeline means it went out.
+ * Decides where chip `left` went, and marks its instructions sent, or held back when the reader
+ * took it off. With text typed when it left, the text tells once Paseo is done clearing: gone
+ * with it means sent, still there means taken off. With none, a new user message in the timeline
+ * within a few seconds means it went out.
  */
-async function settle(agentId: string, left: Attached, withMessage: true | null): Promise<void> {
+async function settle(agentId: string, left: Attached, promptBefore: string): Promise<void> {
   const state = stateOf(agentId);
   state.settling = true;
   try {
-    let sent = withMessage === true;
-    if (!sent) {
+    let sent = false;
+    if (promptBefore.trim()) {
+      // Paseo may clear the attachments a moment before the text when it sends.
+      await sleep(PROMPT_SETTLE_MS);
+      sent = !(composerPrompt(agentId) ?? "").trim();
+    } else {
       const before = await left.baseline.catch(() => null);
       for (const delay of CHECK_DELAYS_MS) {
         await sleep(delay);
@@ -101,8 +105,10 @@ async function settle(agentId: string, left: Attached, withMessage: true | null)
         }
       }
     }
-    if (sent) await existingChatController(agentId)?.markCommentsSent(left.labels);
-    else state.dismissed = left.id;
+    const controller = existingChatController(agentId);
+    // Taken off: the instructions stay out of later messages too, until switched on again.
+    if (sent) await controller?.markCommentsSent(left.labels);
+    else await controller?.excludeComments(left.labels);
   } catch (cause) {
     console.error("[doc-ask] Could not settle the instructions chip", cause);
   } finally {
@@ -125,7 +131,7 @@ function reconcile(agentId: string, composer: PluginComposer): void {
     if (shown) attached.seen = true;
     else if (attached.seen) {
       state.attached = null;
-      void settle(agentId, attached, chipLeftWithMessage(promptBefore, composer.prompt));
+      void settle(agentId, attached, promptBefore);
     }
   }
   if (state.settling) return;
@@ -135,24 +141,23 @@ function reconcile(agentId: string, composer: PluginComposer): void {
       ? (existingChatController(agentId)?.outgoingComments() ?? null)
       : null;
   const wanted = pending ? directivesAttachment(pending) : null;
-  const keep = wanted && wanted.id !== state.dismissed ? wanted : null;
 
   // Chips the plugin takes off itself are not the reader's doing.
-  if (state.attached && state.attached.id !== keep?.id) state.attached = null;
+  if (state.attached && state.attached.id !== wanted?.id) state.attached = null;
   for (const attachment of ours) {
-    if (attachment.item.id !== keep?.id) composer.removeAttachment({ sourceId: directivesSource.id, itemId: attachment.item.id });
+    if (attachment.item.id !== wanted?.id) composer.removeAttachment({ sourceId: directivesSource.id, itemId: attachment.item.id });
   }
-  if (!keep || !pending) return;
+  if (!wanted || !pending) return;
   if (!state.attached) {
     state.attached = {
-      id: keep.id,
+      id: wanted.id,
       labels: pending.labels,
       baseline: lastUserMessage(agentId),
-      seen: ours.some((attachment) => attachment.item.id === keep.id),
+      seen: ours.some((attachment) => attachment.item.id === wanted.id),
     };
   }
-  if (!ours.some((attachment) => attachment.item.id === keep.id)) {
-    composer.addAttachment({ sourceId: directivesSource.id, item: keep });
+  if (!ours.some((attachment) => attachment.item.id === wanted.id)) {
+    composer.addAttachment({ sourceId: directivesSource.id, item: wanted });
   }
 }
 

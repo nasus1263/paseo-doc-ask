@@ -199,6 +199,17 @@ class ChatController {
     }, AGES_DELAY_MS);
   }
 
+  /** Holds comments `labels` back from the next message, as the reader's taking the chip off asks. */
+  async excludeComments(labels: readonly string[]): Promise<void> {
+    const failure = await this.update((latest) => {
+      for (const note of chatNotes(latest)) {
+        if (labels.includes(note.label)) latest = setNoteMeta(latest, note.label, { ...note.meta, excluded: true }) ?? latest;
+      }
+      return latest;
+    }, "지시를 찾지 못했습니다.");
+    if (failure) console.error(`[doc-ask] Could not hold comments back: ${failure}`);
+  }
+
   /** Records that comments `labels` went out, so the next message does not repeat them. */
   async markCommentsSent(labels: readonly string[]): Promise<void> {
     const failure = await this.update((latest) => markSent(latest, labels), "지시를 찾지 못했습니다.");

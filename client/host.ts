@@ -37,6 +37,11 @@ export async function lastUserMessage(agentId: string): Promise<string | null> {
   return null;
 }
 
+/** What `agentId`'s message box holds now; null when it has no composer. */
+export function composerPrompt(agentId: string): string | null {
+  return client?.composers({ agentId })[0]?.prompt ?? null;
+}
+
 /** Puts the cursor in `agentId`'s message box, like Ctrl+L. */
 export function focusComposer(agentId: string): void {
   const composer = client?.composers({ agentId })[0];
