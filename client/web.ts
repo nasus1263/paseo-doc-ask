@@ -280,6 +280,7 @@ export function decoratePreview(
     const range = rangeOf(number);
     const element = (range?.startContainer as DomText | undefined)?.parentElement;
     if (!range || !element) return false;
+    releaseChatFollow(element);
     element.scrollIntoView({ block: "center", behavior: "smooth" });
     flash(range);
     return true;
@@ -1248,6 +1249,24 @@ export function watchShown(node: unknown, onChange: (shown: boolean) => void): (
 /** The agent chat's scrolling viewport (host markup; Paseo 0.15.4). */
 const CHAT_VIEWPORT = '[data-testid="agent-chat-scroll"]';
 
+declare const WheelEvent: new (
+  type: string,
+  init: { deltaY: number; deltaMode: number; bubbles: boolean; cancelable: boolean },
+) => unknown;
+
+/**
+ * Stops the agent chat holding its bottom, so a jump up the chat stays put. Paseo's chat list
+ * keeps the newest output in view while scrolled to the bottom and scrolls back on every update
+ * (a running agent's timer ticks each second), until the reader scrolls by hand; a script's
+ * scroll does not count. A one-pixel wheel turn upward on the list counts as the reader's.
+ * Checked against Paseo 0.17.4's chat list; a no-op outside the chat.
+ */
+function releaseChatFollow(element: unknown): void {
+  const inside = element as { closest?: (selector: string) => unknown; dispatchEvent?: (event: unknown) => boolean };
+  if (!inside.closest?.(CHAT_VIEWPORT)) return;
+  inside.dispatchEvent?.(new WheelEvent("wheel", { deltaY: -1, deltaMode: 0, bubbles: true, cancelable: true }));
+}
+
 /**
  * Where `node` sits in the visible part of the chat around it: the distance from the viewport's
  * top to the node's top, and the viewport's height. Null outside a chat.
@@ -1610,6 +1629,27 @@ export function liftToReactRoot(node: unknown): () => void {
   if (!home || !root || root === home) return () => {};
   root.appendChild(element);
   return () => home.appendChild(element);
+}
+
+/**
+ * Calls `onRemove` with a composer chip's attachment when the reader presses that chip's remove
+ * button (the small one beside it), before Paseo acts on the press. Returns the cleanup; a no-op
+ * off the web.
+ */
+export function watchChipRemoval(onRemove: (item: PillItem) => void): () => void {
+  if (Platform.OS !== "web") return () => {};
+  const onClick: DomListener = (event) => {
+    type Node = { closest?: (selector: string) => Node | null; parentElement?: Node | null; contains?: (other: unknown) => boolean; querySelector?: (selector: string) => Node | null };
+    const button = (event.target as Node | null)?.closest?.('[role="button"], button');
+    if (!button || button.closest?.(ATTACHMENT_PILL)) return;
+    // The remove button sits beside the chip, in the chip's wrapper.
+    const pill = button.parentElement?.querySelector?.(ATTACHMENT_PILL);
+    if (!pill || button.contains?.(pill)) return;
+    const item = composerChip(pill);
+    if (item) onRemove(item);
+  };
+  document.addEventListener("click", onClick, true);
+  return () => document.removeEventListener("click", onClick, true);
 }
 
 /** A chip the pointer came onto, and where it is in the window. */

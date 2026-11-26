@@ -9,7 +9,7 @@ import { NotesPanel } from "./client/notes-panel";
 import { QuestionCardNotes } from "./client/question-card";
 import { installPermissionPrompts, withPermissionDialog } from "./client/permission-dialog";
 import { SESSIONS_SCREEN_ID, SessionsScreen, SessionsSidebarItem } from "./client/sessions-screen";
-import { DirectiveAttachments } from "./client/directive-attachment";
+import { DirectiveAttachments, installChipRemoval } from "./client/directive-attachment";
 import { directivesSource } from "./shared/chat";
 
 export default function contribute(client: PluginClientContext) {
@@ -65,6 +65,7 @@ export default function contribute(client: PluginClientContext) {
     // out only while it draws them: as a chip in the agent's composer.
     client.addAttachmentSource(directivesSource),
     client.addComposerItem({ id: "directive-attachments", Component: DirectiveAttachments }),
+    installChipRemoval(),
     client.addCommandCenterItem({
       id: "toggle-chat-notes",
       title: "대화 주석 켜기/끄기",

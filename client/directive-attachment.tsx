@@ -19,6 +19,7 @@ import {
   type PillHover,
   type PillItem,
   watchAttachmentHover,
+  watchChipRemoval,
 } from "./web";
 
 /**
@@ -78,18 +79,36 @@ function notify(): void {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Chips whose remove button the reader pressed: taken off, not sent. */
+const takenOff = new Set<string>();
+
+/**
+ * Turns the "지시 포함" switch off the moment the reader presses an instructions chip's remove
+ * button, instead of after `settle` has waited to see whether a message went out. Returns the
+ * cleanup.
+ */
+export function installChipRemoval(): () => void {
+  return watchChipRemoval((item) => {
+    if (item.resourceType !== directivesAttachmentType) return;
+    takenOff.add(item.id);
+    setIncludeComments(false).catch((cause: unknown) => console.error("[doc-ask] Could not save the comment switch", cause));
+  });
+}
+
 /**
  * Decides where chip `left` went, and marks its instructions sent, or held back when the reader
- * took it off. With text typed when it left, the text tells once Paseo is done clearing: gone
- * with it means sent, still there means taken off. With none, a new user message in the timeline
- * within a few seconds means it went out.
+ * took it off. A press on its remove button settles it at once. With text typed when it left,
+ * the text tells once Paseo is done clearing: gone with it means sent, still there means taken
+ * off. With none, a new user message in the timeline within a few seconds means it went out.
  */
 async function settle(agentId: string, left: Attached, promptBefore: string): Promise<void> {
   const state = stateOf(agentId);
   state.settling = true;
   try {
     let sent = false;
-    if (promptBefore.trim()) {
+    if (takenOff.delete(left.id)) {
+      // The switch went off with the press.
+    } else if (promptBefore.trim()) {
       // Paseo may clear the attachments a moment before the text when it sends.
       await sleep(PROMPT_SETTLE_MS);
       sent = !(composerPrompt(agentId) ?? "").trim();
@@ -97,6 +116,7 @@ async function settle(agentId: string, left: Attached, promptBefore: string): Pr
       const before = await left.baseline.catch(() => null);
       for (const delay of CHECK_DELAYS_MS) {
         await sleep(delay);
+        if (takenOff.delete(left.id)) break;
         const now = await lastUserMessage(agentId).catch(() => before);
         if (now !== before) {
           sent = true;
