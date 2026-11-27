@@ -267,22 +267,6 @@ export function chatMarks(text: string, key: string, notes: Footnote[]): { body:
   };
 }
 
-/**
- * The reader's own comments on message `key`, in passage order, as Markdown ready to paste:
- * each passage quoted, followed by the comment.
- */
-export function copyComments(text: string, key: string, notes: Footnote[]): string {
-  return quoteComments(
-    placedNotes(text, key, notes)
-      .filter(({ note }) => note.meta.comment)
-      .map(({ note, range }) => ({
-        quote: text.slice(range.from, range.to),
-        comment: commentOf(note),
-        footnote: note.meta.footnote,
-      })),
-  );
-}
-
 interface QuotedComment {
   quote: string;
   comment: string;
@@ -415,8 +399,8 @@ export function answerAge(turnsAgo: number | undefined): string {
 
 /**
  * The reader's comments not yet sent to the agent and not held back, on every answer: grouped by answer, oldest
- * first, each group headed by how many turns ago its answer came and quoted the way
- * `copyComments` does. `answers` tells the text (for passage order) and age of the answers it
+ * first, each group headed by how many turns ago its answer came, each passage quoted and
+ * followed by its comment. `answers` tells the text (for passage order) and age of the answers it
  * knows; comments on others still go, after their passage alone. Null when there are none.
  */
 export function unsentComments(

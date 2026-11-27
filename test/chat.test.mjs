@@ -9,7 +9,6 @@ import {
   chatMarks,
   chatNotes,
   commentOnFootnote,
-  copyComments,
   directiveLabelsOf,
   directivesAttachment,
   sentDirectives,
@@ -111,18 +110,6 @@ test("explanations are numbered first and instructions after them", () => {
   assert.equal(chatMarks(text, "m", chatNotes(comments)).body, "⁡ab⁢c⁣de⁤f");
 });
 
-test("copyComments quotes each commented passage in order, comments only", () => {
-  const text = "첫 문장.\n둘째 문장.";
-  let comments = annotateChat("", text, "m", { from: 6, to: 12 }, "주석", "둘째 문장.", "두 번째 의견", { comment: true }).comments;
-  comments = annotateChat(comments, text, "m", { from: 0, to: 2 }, "설명", "첫", "AI 설명").comments;
-  comments = annotateChat(comments, text, "m", { from: 0, to: 5 }, "주석", "첫 문장.", "첫 의견\n\n둘째 줄", { comment: true }).comments;
-  assert.equal(
-    copyComments(text, "m", chatNotes(comments)),
-    "> 첫 문장.\n\n첫 의견\n\n둘째 줄\n\n> 둘째 문장.\n\n두 번째 의견",
-  );
-  assert.equal(copyComments(text, "other", chatNotes(comments)), "");
-});
-
 test("unsentComments quotes only the reader's comments not sent yet, and markSent hides them", () => {
   const text = "멱등성은 중요하다. 캐시는 어렵다.";
   let comments = annotateChat("", text, "m", { from: 0, to: 3 }, "설명", "멱등성", "AI 설명").comments;
@@ -166,8 +153,6 @@ test("unsentComments quotes only the reader's comments not sent yet, and markSen
   assert.deepEqual(unsentComments(chatNotes(partly), answers).labels, ["4"]);
   const sent = markSent(comments, pending.labels);
   assert.equal(unsentComments(chatNotes(sent), answers), null);
-  // Sent comments keep their anchor and stay in the copy-all output.
-  assert.equal(copyComments(text, "m", chatNotes(sent)), "> 멱등성\n\n동의함\n\n> 캐시\n\n예시 필요");
 });
 
 test("directivesAttachment carries the header and the block, with an id that follows the text", () => {

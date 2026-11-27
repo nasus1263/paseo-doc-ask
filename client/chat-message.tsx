@@ -1,9 +1,9 @@
 import { type PluginTimelineItemProps, useAgent, useWorkspace } from "@getpaseo/plugin/client";
-import { copyText, Markdown, useToast } from "@getpaseo/plugin/client/ui";
+import { Markdown, useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { View } from "react-native";
 import { z } from "zod";
-import { chatMarks, copyComments } from "../shared/chat";
+import { chatMarks } from "../shared/chat";
 import { keptLength } from "../shared/markdown";
 import { type MessageSelection, useChatController } from "./chat-controller";
 import { FootnoteTooltip, QuestionModal } from "./doc-ask-panel";
@@ -27,8 +27,7 @@ export const chatMessageSchema = z.object({ text: z.string(), key: z.string() })
  * A completed assistant message drawn with Paseo's Markdown, plus footnotes: AI explanations as
  * yellow passages with superscript numbers, the reader's instructions as pink passages without
  * one. Hovering either shows it; clicking opens it in the side panel. Finishing a selection opens the
- * selection box (지시, 설명, 질문). 모든 지시 복사 copies the reader's comments with the
- * passages quoted.
+ * selection box (지시, 설명, 질문).
  */
 export function ChatMessage({
   agentId,
@@ -46,7 +45,6 @@ export function ChatMessage({
   const directory = useWorkspace(workspaceId ?? "", (workspace) => workspace?.directory ?? null);
   const root = directory || cwd;
   const linkedBody = useResolvedMarkdown(body, [cwd || root, root], root) ?? body;
-  const comments = useMemo(() => copyComments(text, key, notes), [key, notes, text]);
   const content = useRef<View>(null);
   const decorations = useRef<PreviewDecorations | null>(null);
   const [question, setQuestion] = useState<MessageSelection | null>(null);
@@ -127,23 +125,6 @@ export function ChatMessage({
     [controller, key],
   );
 
-  const styles = useMemo(
-    () => ({
-      footer: { flexDirection: "row" as const, alignItems: "center" as const, gap: 12, marginTop: 4 },
-      link: { color: theme.colors.accent, fontSize: 12 },
-    }),
-    [theme],
-  );
-
-  async function copy(value: string, done: string) {
-    try {
-      await copyText(value);
-      toast.show(done, { variant: "success" });
-    } catch {
-      toast.error("복사하지 못했습니다. 텍스트를 직접 선택해 복사하세요.");
-    }
-  }
-
   const picked = (): MessageSelection | null =>
     draft ? { key, source: text, selected: draft.text, hint: keptLength(draft.prefix) } : null;
   // Measured only while the selection box is open, not on every row's layout.
@@ -163,17 +144,6 @@ export function ChatMessage({
     <View>
       <View ref={content}>
         <Markdown>{linkedBody}</Markdown>
-        {comments ? (
-          <View style={styles.footer}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="이 답변에 단 모든 지시를 인용과 함께 복사"
-              onPress={() => void copy(comments, "지시를 인용과 함께 복사했습니다.")}
-            >
-              <Text style={styles.link}>모든 지시 복사</Text>
-            </Pressable>
-          </View>
-        ) : null}
         {draft ? (
           <SelectionComposer
             draft={draft}
