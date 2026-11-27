@@ -264,14 +264,17 @@ const CHIP_PANEL_MARGIN = 8;
  */
 export function ChipPanel({ theme }: { theme: Theme }) {
   const me = useRef(Symbol("chip-panel")).current;
-  useEffect(() => {
+  // Layout effects, not passive ones: Paseo freezes an inactive tab's chat (`<Freeze>`, a
+  // Suspense), which runs their cleanups and runs them again when the tab shows. A frozen view
+  // cannot draw, so it gives up the claim and stops watching until then.
+  useLayoutEffect(() => {
     setPanelClaims([...panelClaims, me]);
     return () => setPanelClaims(panelClaims.filter((claim) => claim !== me));
   }, [me]);
   const owner = useSyncExternalStore(subscribePanelClaims, () => panelClaims[0] === me);
   // The conversation is fixed when the chip is hovered: switching an instruction replaces the chip.
   const [open, setOpen] = useState<{ hover: PillHover; agentId: string } | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!owner) return;
     const agentOf = ({ item, sentTo }: ChipHit) =>
       item.resourceType !== directivesAttachmentType ? null : (sentTo ?? agentOfChip(item));
