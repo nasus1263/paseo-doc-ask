@@ -19,12 +19,6 @@ import {
   watchShown,
 } from "./web";
 
-function formatTime(date: Date): string {
-  const sameDay = date.toDateString() === new Date().toDateString();
-  const time = date.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
-  return sameDay ? time : `${date.toLocaleDateString("ko-KR", { month: "short", day: "numeric" })} ${time}`;
-}
-
 /** The timeline item that replaces a completed assistant message. */
 export const CHAT_MESSAGE_KIND = "doc-ask-assistant";
 export const chatMessageSchema = z.object({ text: z.string(), key: z.string() });
@@ -40,7 +34,6 @@ export function ChatMessage({
   agentId,
   item,
   theme,
-  timestamp,
 }: PluginTimelineItemProps<z.output<typeof chatMessageSchema>>) {
   const { text, key } = item.data;
   const toast = useToast();
@@ -137,7 +130,6 @@ export function ChatMessage({
   const styles = useMemo(
     () => ({
       footer: { flexDirection: "row" as const, alignItems: "center" as const, gap: 12, marginTop: 4 },
-      meta: { color: theme.colors.foregroundMuted, fontSize: 12 },
       link: { color: theme.colors.accent, fontSize: 12 },
     }),
     [theme],
@@ -171,15 +163,8 @@ export function ChatMessage({
     <View>
       <View ref={content}>
         <Markdown>{linkedBody}</Markdown>
-        <View style={styles.footer}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="답변 복사"
-            onPress={() => void copy(text, "답변을 복사했습니다.")}
-          >
-            <Text style={styles.meta}>복사</Text>
-          </Pressable>
-          {comments ? (
+        {comments ? (
+          <View style={styles.footer}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="이 답변에 단 모든 지시를 인용과 함께 복사"
@@ -187,9 +172,8 @@ export function ChatMessage({
             >
               <Text style={styles.link}>모든 지시 복사</Text>
             </Pressable>
-          ) : null}
-          <Text style={styles.meta}>{formatTime(timestamp)}</Text>
-        </View>
+          </View>
+        ) : null}
         {draft ? (
           <SelectionComposer
             draft={draft}
