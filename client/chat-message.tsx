@@ -6,6 +6,7 @@ import { z } from "zod";
 import { chatMarks } from "../shared/chat";
 import { keptLength } from "../shared/markdown";
 import { type MessageSelection, useChatController } from "./chat-controller";
+import { ChipPanel } from "./directive-attachment";
 import { FootnoteTooltip, QuestionModal } from "./doc-ask-panel";
 import { focusComposer } from "./host";
 import { useResolvedMarkdown } from "./links";
@@ -142,6 +143,8 @@ export function ChatMessage({
   return (
     // The tooltip sits outside `content` so its text is not searched, selected or decorated.
     <View>
+      {/* Sent messages' instruction chips need it where there is no composer (an archived agent). */}
+      <ChipPanel theme={theme} />
       <View ref={content}>
         <Markdown>{linkedBody}</Markdown>
         {draft ? (

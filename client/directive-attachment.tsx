@@ -229,7 +229,11 @@ export function DirectiveAttachments({ theme }: PluginComposerItemProps) {
   );
 }
 
-/** The composer items that could draw the chip panel; the first one does. */
+/**
+ * The views that could draw the chip panel (composer items and drawn answers); the first one does.
+ * Drawn answers claim it too: an archived agent's view has no composer, but its sent chips still
+ * want the panel.
+ */
 let panelClaims: readonly symbol[] = [];
 const panelClaimListeners = new Set<() => void>();
 const subscribePanelClaims = (listener: () => void) => {
@@ -258,7 +262,7 @@ const CHIP_PANEL_MARGIN = 8;
  * The panel's view is lifted to the app's root element (`liftToReactRoot`): inside the composer,
  * a transformed ancestor would hold a fixed box and clip it, and move it as it animates.
  */
-function ChipPanel({ theme }: { theme: Theme }) {
+export function ChipPanel({ theme }: { theme: Theme }) {
   const me = useRef(Symbol("chip-panel")).current;
   useEffect(() => {
     setPanelClaims([...panelClaims, me]);
