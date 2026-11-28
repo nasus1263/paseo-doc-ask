@@ -89,7 +89,7 @@ declare const document: DomEvents & {
   getSelection(): DomSelection | null;
   caretRangeFromPoint?(x: number, y: number): DomRange | null;
   elementFromPoint(x: number, y: number): DomElement | null;
-  querySelector(selector: string): DomElement | null;
+  querySelectorAll(selector: string): Iterable<DomElement> & ArrayLike<DomElement>;
   createElement(tag: "style"): DomStyle;
   createTreeWalker(root: unknown, whatToShow: number): { nextNode(): DomText | null };
   head: { appendChild(child: unknown): void };
@@ -1669,9 +1669,11 @@ export function watchAttachmentHover(
     const chip = shownRect;
     if (!chip) return false;
     if (within(chip)) return true;
-    const panel = document.querySelector(panelSelector)?.getBoundingClientRect();
-    // A hidden panel's box is empty.
-    if (!panel || panel.right <= panel.left || panel.bottom <= panel.top) return false;
+    // The shown panel: a frozen tab keeps its own, hidden, with an empty box.
+    const panel = Array.from(document.querySelectorAll(panelSelector), (element) => element.getBoundingClientRect()).find(
+      (box) => box.right > box.left && box.bottom > box.top,
+    );
+    if (!panel) return false;
     const gap = {
       left: Math.min(chip.left, panel.left),
       right: Math.max(chip.right, panel.right),
