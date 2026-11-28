@@ -195,10 +195,19 @@ function Watcher({ agentId }: { agentId: string }) {
   const composer = useComposers({ agentId })[0];
   const [tick, bump] = useReducer((n: number) => n + 1, 0);
   const me = useRef(Symbol(agentId)).current;
+  // Whether this watcher's tab shows. A layout effect, as in `ChipPanel`: Paseo freezes an
+  // inactive tab (`<Freeze>`, a Suspense), which runs layout effect cleanups but not passive
+  // ones. A frozen watcher no longer renders, so as owner it would leave the chip stale and miss
+  // the message it went out with; it gives the agent up until its tab shows again.
+  const visible = useRef(false);
   useEffect(() => subscribeAll(bump), []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const state = stateOf(agentId);
+    visible.current = true;
+    // Claim the agent if it is free, now that this tab shows.
+    bump();
     return () => {
+      visible.current = false;
       if (state.owner !== me) return;
       state.owner = null;
       // Another watcher of this agent takes over.
@@ -206,6 +215,7 @@ function Watcher({ agentId }: { agentId: string }) {
     };
   }, [agentId, me]);
   useEffect(() => {
+    if (!visible.current) return;
     const state = stateOf(agentId);
     state.owner ??= me;
     if (composer && state.owner === me) reconcile(agentId, composer);
