@@ -182,15 +182,14 @@ class ChatController {
   }
 
   /**
-   * Rereads, shortly, how many turns ago each answer came, while comments wait to go. The send
-   * hook cannot wait, so it uses what this last read; after a new answer or a change of the
-   * footnotes it is current.
+   * Rereads, shortly, how many turns ago each answer came. The send hook cannot wait, so it uses
+   * what this last read; after a new answer or a change of the footnotes it is current. It reads
+   * even with no comments waiting, so a comment made and sent at once already has its answer's age.
    */
   private refreshAges(): void {
     if (this.agesTimer) clearTimeout(this.agesTimer);
     this.agesTimer = setTimeout(() => {
       this.agesTimer = null;
-      if (!this.outgoingComments()) return;
       recentTimeline(this.agentId, TIMELINE_LOOKBACK)
         .then((items) => {
           this.ages = answerAges(items);
