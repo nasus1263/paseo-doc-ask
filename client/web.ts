@@ -89,6 +89,7 @@ declare const document: DomEvents & {
   getSelection(): DomSelection | null;
   caretRangeFromPoint?(x: number, y: number): DomRange | null;
   elementFromPoint(x: number, y: number): DomElement | null;
+  querySelector(selector: string): DomElement | null;
   createElement(tag: "style"): DomStyle;
   createTreeWalker(root: unknown, whatToShow: number): { nextNode(): DomText | null };
   head: { appendChild(child: unknown): void };
@@ -1478,8 +1479,6 @@ export function hideTooltip(): void {
 const ATTACHMENT_PILL = '[data-testid="composer-plugin-resource-attachment-pill"]';
 /** How far up the React tree to look: Paseo wraps its views in many style layers. */
 const ATTACHMENT_DEPTH = 120;
-/** How far up the page a chip's box is looked for from the element under the pointer. */
-const CHIP_BOX_DEPTH = 12;
 /** The React key Paseo gives a sent message's text attachment chip. */
 const SENT_CHIP_KEY = /^text:(\d+)$/;
 
@@ -1527,43 +1526,21 @@ function composerChip(element: unknown): PillItem | null {
   return null;
 }
 
-const squeeze = (text: string) => text.replace(/\s+/g, "");
-
-/**
- * The box of the chip whose text is `label` that `target` sits in: the outermost element around
- * it whose whole text is the label, and nothing more. Null when `target` is not on such a chip.
- */
-function chipBox(target: unknown, label: string): unknown {
-  const wanted = squeeze(label);
-  let element = target as { textContent?: string | null; parentElement?: unknown } | null;
-  let box: unknown = null;
-  for (let depth = 0; depth < CHIP_BOX_DEPTH && element; depth += 1) {
-    const text = squeeze(element.textContent ?? "");
-    if (text === wanted) box = element;
-    else if (box || !wanted.includes(text)) break;
-    element = (element.parentElement ?? null) as typeof element;
-  }
-  return box;
-}
-
-/** A sent message's attachment as a chip item, with the text its chip shows; null for others. */
-function sentItem(attachment: unknown): { item: PillItem; label: string } | null {
+/** A sent message's attachment as a chip item; null for others. */
+function sentItem(attachment: unknown): PillItem | null {
   const resource = field(attachment, "externalResource");
-  const title = field(resource, "title");
-  const source = field(resource, "providerLabel");
-  const identifier = field(resource, "identifier");
-  const item = asItem({
+  return asItem({
     id: field(resource, "id"),
     text: field(attachment, "text"),
     url: field(resource, "url"),
     resourceType: field(resource, "resourceType"),
   });
-  return item && typeof title === "string" ? { item, label: `${title}${String(source ?? "")} ${String(identifier ?? "")}` } : null;
 }
 
 /**
  * The sent message chip `target` is in: its element, its attachment and the message's agent.
- * The chip is told by its React key; failing that, by its title among the message's attachments.
+ * The chip is told by its React key, so only a pointer on the chip itself finds it: the message's
+ * bubble around it, though its text may be the chip's alone, does not.
  */
 function sentChip(target: unknown): { element: unknown; item: PillItem; agentId: string } | null {
   let fiber = fiberOf(target);
@@ -1581,17 +1558,9 @@ function sentChip(target: unknown): { element: unknown; item: PillItem; agentId:
     const props = field(fiber, "memoizedProps");
     const attachments = field(props, "attachments");
     if (!chip && Array.isArray(attachments)) {
-      const byKey = keyed ? sentItem(attachments[keyed.index]) : null;
-      if (byKey && keyed) chip = { element: keyed.element, item: byKey.item };
-      for (const attachment of chip ? [] : attachments) {
-        const found = sentItem(attachment);
-        const element = found ? chipBox(target, found.label) : null;
-        if (found && element) {
-          chip = { element, item: found.item };
-          break;
-        }
-      }
-      if (!chip) return null;
+      const item = keyed ? sentItem(attachments[keyed.index]) : null;
+      if (!item || !keyed) return null;
+      chip = { element: keyed.element, item };
     }
     // The message names its agent; above it, so does the agent's view.
     const agentId = field(props, "agentId");
@@ -1668,8 +1637,8 @@ let pillHoverSeq = 0;
 
 /**
  * Calls `onChange` when the pointer comes onto a chip, in the composer or in a sent message, that
- * `accept`s, and with null once it has left both that chip and the panel it opened (test id
- * `CHIP_PANEL_ID`), or on a press elsewhere. Returns the cleanup; a no-op off the web.
+ * `accept`s, and with null once it has left that chip, the panel it opened (test id
+ * `CHIP_PANEL_ID`) and the gap between them, or on a press elsewhere. Returns the cleanup; a no-op off the web.
  */
 export function watchAttachmentHover(
   accept: (chip: ChipHit) => boolean,
@@ -1678,6 +1647,7 @@ export function watchAttachmentHover(
   if (Platform.OS !== "web") return () => {};
   const panelSelector = `[data-testid="${CHIP_PANEL_ID}"]`;
   let shown: unknown = null;
+  let shownRect: PillHover["rect"] | null = null;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   const cancelClose = () => {
     if (closeTimer) clearTimeout(closeTimer);
@@ -1687,7 +1657,28 @@ export function watchAttachmentHover(
     cancelClose();
     if (!shown) return;
     shown = null;
+    shownRect = null;
     onChange(null);
+  };
+  /**
+   * Whether the point is on the shown chip, on its panel, or in the gap between them, which the
+   * pointer crosses on its way from the chip to the panel.
+   */
+  const onChipOrPanel = (x: number, y: number) => {
+    const within = (box: PillHover["rect"]) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    const chip = shownRect;
+    if (!chip) return false;
+    if (within(chip)) return true;
+    const panel = document.querySelector(panelSelector)?.getBoundingClientRect();
+    // A hidden panel's box is empty.
+    if (!panel || panel.right <= panel.left || panel.bottom <= panel.top) return false;
+    const gap = {
+      left: Math.min(chip.left, panel.left),
+      right: Math.max(chip.right, panel.right),
+      top: Math.min(chip.bottom, panel.bottom),
+      bottom: Math.max(chip.top, panel.top),
+    };
+    return within(panel) || within(gap);
   };
   const hitAt = (target: unknown): { element: unknown; chip: ChipHit } | null => {
     const pill = (target as { closest?: (selector: string) => unknown } | null)?.closest?.(ATTACHMENT_PILL);
@@ -1704,14 +1695,21 @@ export function watchAttachmentHover(
     if (hit.element === shown) return;
     shown = hit.element;
     const box = (hit.element as DomElement).getBoundingClientRect();
-    onChange({ seq: ++pillHoverSeq, chip: hit.chip, rect: { left: box.left, top: box.top, right: box.right, bottom: box.bottom } });
+    shownRect = { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+    onChange({ seq: ++pillHoverSeq, chip: hit.chip, rect: shownRect });
   };
+  // Coming onto a chip opens its panel; only the chip itself does, not the space around it.
   const onOver: DomListener = (event) => {
     const target = event.target as { closest?: (selector: string) => unknown } | null;
     if (target?.closest?.(panelSelector)) return cancelClose();
     const hit = hitAt(target);
-    if (hit && accept(hit.chip)) return show(hit);
-    if (shown && !closeTimer) closeTimer = setTimeout(close, CHIP_PANEL_CLOSE_MS);
+    if (hit && accept(hit.chip)) show(hit);
+  };
+  // The panel closes a moment after the pointer left the chip, the panel and the gap between them.
+  const onMove: DomListener = (event) => {
+    if (!shown) return;
+    if (onChipOrPanel(event.clientX, event.clientY)) cancelClose();
+    else closeTimer ??= setTimeout(close, CHIP_PANEL_CLOSE_MS);
   };
   // A press on a chip opens its panel too, as on a touch screen; a press elsewhere closes it.
   const onDown: DomListener = (event) => {
@@ -1722,9 +1720,11 @@ export function watchAttachmentHover(
     close();
   };
   document.addEventListener("pointerover", onOver, true);
+  document.addEventListener("pointermove", onMove, true);
   document.addEventListener("pointerdown", onDown, true);
   return () => {
     document.removeEventListener("pointerover", onOver, true);
+    document.removeEventListener("pointermove", onMove, true);
     document.removeEventListener("pointerdown", onDown, true);
     cancelClose();
   };
