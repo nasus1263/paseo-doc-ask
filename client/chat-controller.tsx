@@ -171,7 +171,7 @@ class ChatController {
 
   /** The instructions a sent attachment with `text` carried; `labels` from its link, if it has them. */
   sentDirectiveEntries(text: string, labels: readonly string[] | null): DirectiveEntry[] {
-    return sentDirectives(this.notes(), this.answerInfo(), text, labels);
+    return sentDirectives(this.notes(), text, labels);
   }
 
   private answerInfo(): Map<string, AnswerInfo> {

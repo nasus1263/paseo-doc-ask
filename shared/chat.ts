@@ -100,21 +100,23 @@ export function directiveLabelsOf(url: string): string[] | null {
 }
 
 /**
- * The instructions an already sent attachment carried, as list rows with their answers' ages now:
- * those `labels` name, or, for an attachment from before labels were kept, those whose quoted
- * passage and words appear in its `text`, in that order. Instructions since deleted are left out.
+ * The instructions an already sent attachment carried, as list rows with their answers' ages as
+ * that message named them: those `labels` name, or, for an attachment from before labels were
+ * kept, those whose quoted passage and words appear in its `text`, in that order. Instructions
+ * since deleted are left out.
  */
-export function sentDirectives(
-  notes: Footnote[],
-  answers: ReadonlyMap<string, AnswerInfo>,
-  text: string,
-  labels: readonly string[] | null,
-): DirectiveEntry[] {
+export function sentDirectives(notes: Footnote[], text: string, labels: readonly string[] | null): DirectiveEntry[] {
   const own = notes.filter((note) => note.meta.comment && note.meta.anchor);
   if (labels) {
+    // Its instructions go in the text in label order, so each is looked for after the last.
+    let cursor = 0;
     return labels.flatMap((label) => {
       const note = own.find((n) => n.label === label);
-      return note ? [directiveEntryOf(note, answers)] : [];
+      if (!note) return [];
+      const passage = (note.meta.anchor as NoteAnchor).quote.trim().split("\n")[0];
+      const at = text.indexOf(passage, cursor);
+      if (at !== -1) cursor = at;
+      return [directiveEntryOf(note, at === -1 ? undefined : sentAgeAt(text, at))];
     });
   }
   return own
@@ -124,12 +126,22 @@ export function sentDirectives(
     })
     .filter(({ at }) => at !== -1)
     .sort((a, b) => a.at - b.at)
-    .map(({ note }) => directiveEntryOf(note, answers));
+    .map(({ note, at }) => directiveEntryOf(note, sentAgeAt(text, at)));
 }
 
-function directiveEntryOf(note: Footnote, answers: ReadonlyMap<string, AnswerInfo>): DirectiveEntry {
+/** The age `answerAge` named in the last answer heading of a sent attachment's `text` before `at`. */
+function sentAgeAt(text: string, at: number): number | undefined {
+  let name: string | undefined;
+  for (const match of text.slice(0, at).matchAll(/^### (직전 답변|\d+턴 전 답변|이전 답변\(시점 확인 안 됨\))$/gm)) {
+    name = match[1];
+  }
+  if (name === "직전 답변") return 1;
+  const turns = name && /^(\d+)턴 전/.exec(name);
+  return turns ? Number(turns[1]) : undefined;
+}
+
+function directiveEntryOf(note: Footnote, turnsAgo: number | undefined): DirectiveEntry {
   const anchor = note.meta.anchor as NoteAnchor;
-  const turnsAgo = answers.get(anchor.message)?.turnsAgo;
   return {
     label: note.label,
     quote: note.meta.footnote?.quote ?? anchor.quote,

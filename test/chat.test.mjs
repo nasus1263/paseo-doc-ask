@@ -178,15 +178,45 @@ test("sentDirectives lists what a sent attachment carried, by its labels or by i
   assert.deepEqual(directiveLabelsOf(item.url), ["1", "2"]);
   assert.equal(directiveLabelsOf("paseo-doc-ask:directives"), null);
 
-  const byLabels = sentDirectives(notes, answers, item.text, directiveLabelsOf(item.url));
+  const byLabels = sentDirectives(notes, item.text, directiveLabelsOf(item.url));
   assert.deepEqual(byLabels, [
     { label: "1", quote: "멱등성", comment: "예시로", turnsAgo: 2 },
     { label: "2", quote: "캐시", comment: "표로", turnsAgo: 2 },
   ]);
   // Without labels, the instructions are found by their quoted words in the text.
-  assert.deepEqual(sentDirectives(notes, answers, item.text, null), byLabels);
+  assert.deepEqual(sentDirectives(notes, item.text, null), byLabels);
   // Deleted instructions drop out.
-  assert.deepEqual(sentDirectives(notes, answers, item.text, ["2", "9"]).map((e) => e.label), ["2"]);
+  assert.deepEqual(sentDirectives(notes, item.text, ["2", "9"]).map((e) => e.label), ["2"]);
+});
+
+test("sentDirectives tells each answer's age as the sent message named it, not as it is now", () => {
+  const older = "멱등성 설명";
+  const newer = "캐시 설명";
+  let comments = annotateChat("", older, "old", { from: 0, to: 3 }, "주석", "멱등성", "예시로", { comment: true }).comments;
+  comments = annotateChat(comments, newer, "new", { from: 0, to: 2 }, "주석", "캐시", "표로", { comment: true }).comments;
+  const notes = chatNotes(comments);
+  const atSend = new Map([
+    ["old", { text: older, turnsAgo: 3 }],
+    ["new", { text: newer, turnsAgo: 1 }],
+  ]);
+  const item = directivesAttachment(unsentComments(notes, atSend));
+  const ages = (labels) => sentDirectives(notes, item.text, labels).map(({ label, turnsAgo }) => [label, turnsAgo]);
+  // Turns went by since; the list still names the ages the message went out with.
+  assert.deepEqual(ages(directiveLabelsOf(item.url)), [
+    ["1", 3],
+    ["2", 1],
+  ]);
+  assert.deepEqual(ages(null), [
+    ["1", 3],
+    ["2", 1],
+  ]);
+
+  // A message that went out without the age keeps it unknown.
+  const unknown = directivesAttachment(unsentComments(notes, new Map()));
+  assert.deepEqual(
+    sentDirectives(notes, unknown.text, directiveLabelsOf(unknown.url)).map((entry) => entry.turnsAgo),
+    [undefined, undefined],
+  );
 });
 
 test("an instruction on a footnote's passage goes out with its answer, quoting both passages", () => {
