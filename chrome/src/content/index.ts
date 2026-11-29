@@ -1,6 +1,6 @@
 // Only pure helpers here: the content script runs on every page, so it stays small.
 import { anchorRange, type Footnote, splitFollowUps, splitTitle } from "../../../shared/markdown";
-import type { ContentEvent, ContentRequest, PageSelection } from "../messages";
+import type { Asking, ContentEvent, ContentRequest, PageSelection } from "../messages";
 import { Overlay } from "./overlay";
 import { documentFor, elementsOf, offsetAt, type PageText, rangeAt, readPageText } from "./page-text";
 
@@ -15,6 +15,8 @@ const COMMENT = "doc-ask-comment";
 const SENT = "doc-ask-comment-sent";
 const PENDING = "doc-ask-pending";
 const FLASH = "doc-ask-flash";
+/** A passage asked about whose answer is still being written, as in the plugin. */
+const ASKING = "doc-ask-asking";
 
 const sheet = new CSSStyleSheet();
 sheet.replaceSync(`
@@ -22,6 +24,7 @@ sheet.replaceSync(`
 ::highlight(${COMMENT}) { background-color: rgba(255, 143, 199, 0.5); }
 ::highlight(${SENT}) { text-decoration: underline dotted rgba(236, 72, 153, 0.9); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 ::highlight(${FLASH}) { background-color: rgba(255, 152, 0, 0.8); }
+::highlight(${ASKING}) { background-color: rgba(255, 213, 79, 0.55); text-decoration: underline dashed rgb(214, 160, 0); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 `);
 /** The passage the box asks about, painted as the page paints a selection. */
 const pendingSheet = new CSSStyleSheet();
@@ -50,6 +53,8 @@ function pageUrl(href: string): string {
 const overlay = new Overlay();
 let url = pageUrl(location.href);
 let notes: Footnote[] = [];
+/** Passages of this page whose answers are being written. */
+let asking: Asking[] = [];
 /** Footnotes found on the page, with their ranges, for hover and click. */
 let placed: { note: Footnote; range: Range }[] = [];
 
@@ -61,7 +66,8 @@ function send<T = unknown>(request: ContentRequest): Promise<T> {
 
 async function load(): Promise<void> {
   try {
-    const response = await send<{ notes: Footnote[] }>({ type: "page.open", url });
+    const response = await send<{ notes: Footnote[]; asking?: Asking[] }>({ type: "page.open", url });
+    asking = response.asking ?? [];
     setNotes(response.notes);
   } catch (cause) {
     console.warn("[doc-ask] Could not load footnotes", cause);
@@ -85,14 +91,20 @@ function setNotes(next: Footnote[]): void {
 
 /** Finds every footnote's passage in the current page and paints it. */
 function paint(): void {
-  if (notes.length === 0) {
+  const pageAsking = asking.filter((entry) => entry.label === undefined && entry.from !== undefined && entry.to !== undefined);
+  if (notes.length === 0 && pageAsking.length === 0) {
     placed = [];
     CSS.highlights.delete(NOTE);
     CSS.highlights.delete(COMMENT);
     CSS.highlights.delete(SENT);
+    CSS.highlights.delete(ASKING);
     return;
   }
   const page = readPageText();
+  const askingRanges = pageAsking
+    .map((entry) => rangeAt(page, entry.from!, entry.to!))
+    .filter((range): range is Range => !!range);
+  CSS.highlights.set(ASKING, new Highlight(...askingRanges));
   placed = [];
   for (const note of notes) {
     const anchor = note.meta.anchor;
@@ -109,7 +121,7 @@ function paint(): void {
 // Pages change after load (SPAs, lazy content): paint again once they settle.
 let repaint: ReturnType<typeof setTimeout> | undefined;
 new MutationObserver((records) => {
-  if (notes.length === 0 || records.every((record) => overlay.host.contains(record.target))) return;
+  if ((notes.length === 0 && asking.length === 0) || records.every((record) => overlay.host.contains(record.target))) return;
   clearTimeout(repaint);
   repaint = setTimeout(paint, 400);
 }).observe(document.body, { subtree: true, childList: true, characterData: true });
@@ -291,6 +303,21 @@ function clickNote(note: Footnote): void {
   showBox(captured, note);
 }
 
+/**
+ * The body of a footnote's tooltip, as in the plugin: a 지시 opens for editing, another footnote
+ * opens a fresh box on its passage. Falls back to the side panel when the passage is gone.
+ */
+function clickTipBody(note: Footnote): void {
+  if (note.meta.comment) return clickNote(note);
+  overlay.hideTip();
+  shown = null;
+  const entry = placed.find((p) => p.note.label === note.label);
+  const captured = entry ? captureRange(entry.range.cloneRange()) : null;
+  if (!captured) return openNote(note);
+  getSelection()?.removeAllRanges();
+  showBox(captured);
+}
+
 let shown: Footnote | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | undefined;
 let shownRect: DOMRect | null = null;
@@ -312,7 +339,13 @@ function showTip(note: Footnote, rect: DOMRect): void {
   const next = note.meta.sent
     ? undefined
     : { excluded: note.meta.excluded ?? false, toggle: () => void send({ type: "note.exclude", url, label: note.label }) };
-  overlay.showTip(rect, title, body, () => clickNote(note), note.meta.comment ? { next, remove } : undefined);
+  overlay.showTip(
+    rect,
+    title,
+    body,
+    { title: () => openNote(note), body: () => clickTipBody(note) },
+    note.meta.comment ? { next, remove } : undefined,
+  );
 }
 
 document.addEventListener(
@@ -357,12 +390,17 @@ function reveal(label: string): void {
 
 chrome.runtime.onMessage.addListener((event: ContentEvent) => {
   if (event.type === "notes" && event.url === url) setNotes(event.notes);
+  else if (event.type === "asking" && event.url === url) {
+    asking = event.asking;
+    paint();
+  }
   else if (event.type === "reveal") reveal(event.label);
   else if (event.type === "url.changed") {
     const next = pageUrl(location.href);
     if (next === url) return;
     url = next;
     overlay.closeBox();
+    asking = [];
     setNotes([]);
     void load();
   }

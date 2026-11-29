@@ -46,8 +46,9 @@ const daemon = new Daemon(() => {
 const pages = new Pages({
   daemon,
   workspaceFor: (url) => workspaceFor(url),
-  changed: (url, notesChanged) => {
+  changed: (url, notesChanged, askingChanged) => {
     if (notesChanged) void sendNotes(url);
+    if (askingChanged) void sendAsking(url);
     if (active?.url === url) pushPanels();
   },
   toast: (text) => {
@@ -162,6 +163,7 @@ function panelState(): PanelState {
     page: active ? { url: active.url, title: active.title } : null,
     notesText: page?.state.text ?? null,
     message: page?.state.message ?? null,
+    asking: page?.state.asking ?? [],
     permissions,
     toast,
   };
@@ -234,7 +236,7 @@ async function handlePanel(request: PanelRequest): Promise<void> {
       void page?.toggleSent(request.label);
       return;
     case "message.close":
-      page?.set({ message: null });
+      page?.closeMessage();
       return;
     case "permission":
       try {
@@ -265,6 +267,15 @@ async function sendNotes(url: string): Promise<void> {
   }
 }
 
+/** Tells every tab showing `url` the passages being asked about. */
+async function sendAsking(url: string): Promise<void> {
+  const asking = pages.get(url).state.asking;
+  const tabs = await chrome.tabs.query({});
+  for (const tab of tabs) {
+    if (tab.id !== undefined && webPage(tab.url) === url) void sendTab(tab.id, { type: "asking", url, asking });
+  }
+}
+
 /** Opens the side panel of `tabId`; only possible while a user gesture is in progress. */
 function openPanel(tabId: number | undefined): void {
   if (tabId === undefined) return;
@@ -276,7 +287,7 @@ chrome.runtime.onMessage.addListener((request: ContentRequest, sender, respond) 
   switch (request.type) {
     case "page.open": {
       const page = pages.get(request.url);
-      void page.load().then(() => respond({ notes: page.notes() }));
+      void page.load().then(() => respond({ notes: page.notes(), asking: page.state.asking }));
       return true;
     }
     case "ask":

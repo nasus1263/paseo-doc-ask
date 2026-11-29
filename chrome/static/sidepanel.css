@@ -130,3 +130,6 @@ button.more { display: block; border: none; background: none; padding: 0; color:
 .item-row { display: flex; align-items: center; }
 .item-row .item { flex: 1; min-width: 0; }
 .toggle.on button.icon { color: var(--accent); }
+
+/* A passage asked about whose answer is still being written, as on the page. */
+::highlight(doc-ask-asking) { background-color: rgba(255, 213, 79, 0.55); text-decoration: underline dashed rgb(214, 160, 0); text-decoration-thickness: 2px; text-underline-offset: 3px; }

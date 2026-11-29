@@ -12,7 +12,7 @@ import {
 } from "../../../shared/markdown";
 import { imageSaveRpc } from "../../../shared/images";
 import { webNotesReadRpc, webNotesWriteRpc } from "../../../shared/web";
-import type { Message, PageSelection, PastedImage } from "../messages";
+import type { Asking, Message, PageSelection, PastedImage } from "../messages";
 import { type Daemon, message as describe } from "./daemon";
 
 /**
@@ -33,18 +33,21 @@ interface Host {
   daemon: Daemon;
   /** The workspace page `url`'s questions go to; may open the web workspace on first use. */
   workspaceFor(url: string): Promise<string | null>;
-  /** Called on every change of a page's footnotes or message. */
-  changed(url: string, notesChanged: boolean): void;
+  /** Called on every change of a page's footnotes, message or passages being asked about. */
+  changed(url: string, notesChanged: boolean, askingChanged: boolean): void;
   toast(text: string): void;
 }
 
 interface PageState {
   text: string | null;
   message: Message | null;
+  asking: Asking[];
 }
 
+let askingCount = 0;
+
 class PageNotes {
-  state: PageState = { text: null, message: null };
+  state: PageState = { text: null, message: null, asking: [] };
   private loading: Promise<void> | null = null;
   private latestRequest = 0;
   private updating: Promise<unknown> = Promise.resolve();
@@ -76,15 +79,37 @@ class PageNotes {
 
   set(change: Partial<PageState>): void {
     const notesChanged = change.text !== undefined && change.text !== this.state.text;
+    const askingChanged = change.asking !== undefined && change.asking !== this.state.asking;
     this.state = { ...this.state, ...change };
-    this.host.changed(this.url, notesChanged);
+    this.host.changed(this.url, notesChanged, askingChanged);
+  }
+
+  /** Shows `passage` as being asked about until `work` settles, as the plugin does. */
+  private async asking<T>(passage: Omit<Asking, "id">, work: () => Promise<T>): Promise<T> {
+    const id = ++askingCount;
+    this.set({ asking: [...this.state.asking, { ...passage, id }] });
+    try {
+      return await work();
+    } finally {
+      this.set({ asking: this.state.asking.filter((entry) => entry.id !== id) });
+    }
   }
 
   openNote(label: string): void {
     const note = this.notes().find((n) => n.label === label);
     if (!note) return;
     const status = note.meta.comment ? "지시" : `각주 ${note.number}`;
+    // The reader moved to another footnote: requests in flight no longer take the panel back,
+    // they report by toast. A follow-up on this same footnote keeps it.
+    const current = this.state.message;
+    if (!(current?.kind === "pending" && current.note === label)) this.latestRequest++;
     this.set({ message: { kind: "note", title: "", status, answer: null, note: label } });
+  }
+
+  /** Closed by the reader: an answer arriving later does not reopen it. */
+  closeMessage(): void {
+    this.latestRequest++;
+    this.set({ message: null });
   }
 
   private update(change: (text: string) => string | null, missing: string): Promise<string | null> {
@@ -136,7 +161,8 @@ class PageNotes {
     const label = MODE_LABEL[mode];
     const subject = mode === "question" && question ? question : selection.selected;
     const range = { from: selection.from, to: selection.to };
-    await this.run(`${label}: ${subject}`, undefined, async (workspaceId, requestId) => {
+    const passage = { text: selection.selected, ...range };
+    await this.asking(passage, () => this.run(`${label}: ${subject}`, undefined, async (workspaceId, requestId) => {
       const outgoing = this.outgoingNotes();
       const images = await this.storeImages(pasted);
       const { answer } = await this.explain({
@@ -160,7 +186,7 @@ class PageNotes {
         return markSent(result.comments, outgoing.labels);
       }, "");
       return { answer, failure, note: id, replaced };
-    });
+    }));
   }
 
   /**
@@ -222,7 +248,9 @@ class PageNotes {
     const subject = mode === "question" && question ? question : selected;
     const footnote = this.notes().find((n) => n.label === labelOfNote);
     const context = footnote?.content;
-    await this.run(`${label}: ${subject}`, labelOfNote, async (workspaceId, requestId) => {
+    // A follow-up on the whole footnote has no passage to paint.
+    const passage = whole ? null : { text: selected, label: labelOfNote };
+    const request = () => this.run(`${label}: ${subject}`, labelOfNote, async (workspaceId, requestId) => {
       const outgoing = this.outgoingNotes();
       const images = await this.storeImages(pasted);
       const { answer } = await this.explain({
@@ -244,6 +272,7 @@ class PageNotes {
       }, "저장 실패: 이 각주를 찾지 못했습니다.");
       return { answer, failure, note: labelOfNote, replaced: 0 };
     });
+    await (passage ? this.asking(passage, request) : request());
   }
 
   /** Holds an unsent note back from the next question, or lets it go again. */

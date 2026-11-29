@@ -44,13 +44,12 @@ button { all: unset; cursor: pointer; width: 28px; height: 28px; display: grid; 
 button:hover { background: #eef1f4; color: #1f2328; }
 svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tip { max-width: 380px; max-height: 260px; overflow: hidden; padding: 8px 10px; pointer-events: auto; cursor: pointer; }
-.tip .title { font-weight: 600; margin-bottom: 4px; }
+.tip .head { display: flex; align-items: center; gap: 2px; margin: -4px -4px 4px 0; }
+.tip .title { flex: 1; font-weight: 600; padding: 4px 0; }
+.tip .head:hover .title { text-decoration: underline; }
 .tip .body { white-space: pre-wrap; color: #57606a; }
 .tip .more { color: #4c8bf5; font-size: 12px; margin-top: 4px; }
 button.on { color: #2f6fe0; }
-.tip .next { display: flex; align-items: center; gap: 4px; margin: -4px -4px 4px -4px; color: #57606a; font-size: 12px; }
-.tip .next .spacer { flex: 1; }
-.tip .next .armed { color: #cf222e; }
 button.danger { color: #cf222e; }
 .images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .images:empty { display: none; }
@@ -302,57 +301,53 @@ export class Overlay {
   }
 
   /**
-   * For a 지시: `next`, when unsent, whether it goes out with the next question and the toggle
-   * that holds it back or lets it go; `remove`, which the delete button calls on its second press.
-   * A 지시 opens for editing on click; other footnotes open in the side panel.
+   * The title row opens the footnote in the side panel; the body opens the 내용 입력 box on its
+   * passage (for a 지시, to edit it), as in the plugin. For a 지시 the title row ends with `next`,
+   * when unsent, the toggle that holds it back from the next question or lets it go, and the
+   * delete button, which calls `remove` on its second press.
    */
   showTip(
     rect: DOMRect,
     title: string,
     body: string,
-    onClick: () => void,
+    onClick: { title: () => void; body: () => void },
     instruction?: { next?: { excluded: boolean; toggle: () => void }; remove: () => void },
   ): void {
     this.hideTip();
     const tip = document.createElement("div");
     tip.className = "tip";
     const short = body.length > 400 ? `${body.slice(0, 400)}…` : body;
-    const more = instruction ? "클릭하면 고칩니다" : "클릭하면 사이드패널에서 엽니다";
-    tip.innerHTML = `<div class="title"></div><div class="body"></div><div class="more">${more}</div>`;
+    const more = instruction ? "제목: 사이드패널에서 열기 · 본문: 고치기" : "제목: 사이드패널에서 열기 · 본문: 이 구절에 묻기";
+    tip.innerHTML = `<div class="head" title="사이드패널에서 열기"><div class="title"></div></div><div class="body"></div><div class="more">${more}</div>`;
+    const head = tip.querySelector(".head") as HTMLElement;
     (tip.querySelector(".title") as HTMLElement).textContent = title;
     (tip.querySelector(".body") as HTMLElement).textContent = short;
     if (instruction) {
       const { next, remove } = instruction;
-      const row = document.createElement("div");
-      row.className = "next";
       if (next) {
-        row.innerHTML = `${button(next.excluded ? "ban" : "send", next.excluded ? "다음 질문에 포함 (지금: 제외)" : "다음 질문에서 제외 (지금: 포함)")}<span>${next.excluded ? "다음 질문에서 제외" : "다음 질문에 포함"}</span>`;
-        const toggle = row.querySelector("button") as HTMLButtonElement;
+        head.insertAdjacentHTML(
+          "beforeend",
+          button(next.excluded ? "ban" : "send", next.excluded ? "다음 질문에 포함 (지금: 제외)" : "다음 질문에서 제외 (지금: 포함)"),
+        );
+        const toggle = head.lastElementChild as HTMLButtonElement;
         toggle.classList.toggle("on", !next.excluded);
         toggle.addEventListener("click", (event) => {
           event.stopPropagation();
           next.toggle();
         });
       }
-      // Deleting takes a second press within a few seconds.
-      const spacer = document.createElement("span");
-      spacer.className = "spacer";
-      const hint = document.createElement("span");
-      hint.className = "armed";
-      row.append(spacer, hint);
-      row.insertAdjacentHTML("beforeend", button("trash", "지시 삭제 (두 번 눌러 삭제)"));
-      const trash = row.lastElementChild as HTMLButtonElement;
+      // Deleting takes a second press within a few seconds; only the icon turns red meanwhile.
+      head.insertAdjacentHTML("beforeend", button("trash", "지시 삭제 (두 번 눌러 삭제)"));
+      const trash = head.lastElementChild as HTMLButtonElement;
       let armed: ReturnType<typeof setTimeout> | undefined;
       const disarm = () => {
         armed = undefined;
-        hint.textContent = "";
         trash.classList.remove("danger");
         trash.title = "지시 삭제 (두 번 눌러 삭제)";
       };
       trash.addEventListener("click", (event) => {
         event.stopPropagation();
         if (armed === undefined) {
-          hint.textContent = "한 번 더 누르면 삭제";
           trash.classList.add("danger");
           trash.title = "한 번 더 누르면 이 지시를 삭제";
           armed = setTimeout(disarm, DELETE_ARM_MS);
@@ -362,9 +357,11 @@ export class Overlay {
         disarm();
         remove();
       });
-      tip.prepend(row);
     }
-    tip.addEventListener("click", onClick);
+    tip.addEventListener("click", (event) => {
+      if (head.contains(event.target as Node)) onClick.title();
+      else onClick.body();
+    });
     this.root.append(tip);
     this.tip = tip;
     const { width, height } = tip.getBoundingClientRect();

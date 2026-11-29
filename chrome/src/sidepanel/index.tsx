@@ -2,7 +2,7 @@ import { type ClipboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, 
 import { createRoot } from "react-dom/client";
 import { chatNotes } from "../../../shared/chat";
 import { type Footnote, splitFollowUps, splitTitle } from "../../../shared/markdown";
-import { AUTO, type AskMode, type PanelRequest, type PanelState, type PastedImage, type UrlRule } from "../messages";
+import { AUTO, type AskMode, type Asking, type PanelRequest, type PanelState, type PastedImage, type UrlRule } from "../messages";
 import { type Attached, pastedFiles, readPasted } from "../pasted-images";
 import { attachTextareaKeys, textareaKeysRef } from "../textarea-keys";
 import { Markdown } from "./markdown";
@@ -379,15 +379,20 @@ function MessageArea({ state, notes, send }: { state: PanelState; notes: Footnot
         </div>
       )}
       {message.kind === "pending" && <div className="request-title">{message.title}</div>}
-      {note && message.kind !== "pending" ? (
-        <NoteView note={note} send={send} />
+      {note && message.kind !== "failed" ? (
+        <>
+          <NoteView note={note} send={send} asking={state.asking.filter((entry) => entry.label === note.label)} />
+          {/* A follow-up being written shows below the footnote it will join, as in the plugin. */}
+          {message.kind === "pending" && (
+            <div className="unit">
+              {message.answer ? <Markdown text={message.answer} /> : <div className="hint">답이 오면 각주 {note.number}에 이어 붙습니다.</div>}
+            </div>
+          )}
+        </>
       ) : (
         <>
           {message.kind !== "note" && message.kind !== "pending" && <div className="request-title">{message.title}</div>}
           {message.answer && <Markdown text={message.answer} />}
-          {message.kind === "pending" && note && (
-            <div className="hint">답이 오면 각주 {note.number}에 이어 붙습니다.</div>
-          )}
         </>
       )}
     </div>
@@ -395,13 +400,22 @@ function MessageArea({ state, notes, send }: { state: PanelState; notes: Footnot
 }
 
 /** One footnote: its first answer and each follow-up as cards, then the follow-up box. */
-function NoteView({ note, send }: { note: Footnote; send: Send }) {
+function NoteView({ note, send, asking = [] }: { note: Footnote; send: Send; asking?: Asking[] }) {
   const units = splitFollowUps(note.content);
   const { kind, subject } = noteTitle(note);
   const [confirming, setConfirming] = useState(false);
   const [question, setQuestion] = useState("");
   const [picked, setPicked] = useState<{ text: string; top: number } | null>(null);
   const container = useRef<HTMLDivElement>(null);
+  // Passages asked about show highlighted from the moment they are asked, until the answer is in.
+  const askingKey = asking.map((entry) => entry.text).join("\n\u0000");
+  useEffect(() => {
+    const root = container.current;
+    if (!root || !askingKey) return;
+    const ranges = askingKey.split("\n\u0000").flatMap((text) => findText(root, text) ?? []);
+    CSS.highlights.set(ASKING, new Highlight(...ranges));
+    return () => void CSS.highlights.delete(ASKING);
+  }, [askingKey, note.content]);
   useEffect(() => {
     setConfirming(false);
     setPicked(null);
@@ -537,6 +551,41 @@ function ClampedTitle({ text, className }: { text: string; className: string }) 
       )}
     </div>
   );
+}
+
+/** The highlight of passages asked about whose answers are being written (sidepanel.css). */
+const ASKING = "doc-ask-asking";
+
+/**
+ * The first place `text` shows in the rendered footnote under `root`, ignoring whitespace (a
+ * selection across blocks reads with line breaks the DOM does not hold). Null when not found.
+ */
+function findText(root: HTMLElement, text: string): Range | null {
+  const needle = text.replace(/\s+/g, "");
+  if (!needle) return null;
+  let plain = "";
+  const at: { node: Text; offset: number }[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    // The 내용 입력 box and the follow-up field are not the footnote.
+    acceptNode: (node) =>
+      node.parentElement?.closest(".picked, textarea") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    const value = node.data;
+    for (let i = 0; i < value.length; i++) {
+      if (/\s/.test(value[i])) continue;
+      plain += value[i];
+      at.push({ node, offset: i });
+    }
+  }
+  const start = plain.indexOf(needle);
+  if (start === -1) return null;
+  const first = at[start];
+  const last = at[start + needle.length - 1];
+  const range = document.createRange();
+  range.setStart(first.node, first.offset);
+  range.setEnd(last.node, last.offset + 1);
+  return range;
 }
 
 /** The 내용 입력 box for a passage selected in a footnote: 설명, 시각화, 질문. */

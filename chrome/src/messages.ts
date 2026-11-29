@@ -46,6 +46,18 @@ export interface Message {
   note?: string;
 }
 
+/**
+ * A passage whose answer is still being written, painted from the moment it is asked: on the
+ * page (`from`/`to` in its text) or, for a follow-up, in footnote `label` (by its text).
+ */
+export interface Asking {
+  id: number;
+  text: string;
+  label?: string;
+  from?: number;
+  to?: number;
+}
+
 /** Content script → background. */
 export type ContentRequest =
   | { type: "page.open"; url: string }
@@ -61,6 +73,7 @@ export type ContentRequest =
 /** Background → content script. */
 export type ContentEvent =
   | { type: "notes"; url: string; notes: Footnote[] }
+  | { type: "asking"; url: string; asking: Asking[] }
   | { type: "reveal"; label: string }
   | { type: "url.changed" };
 
@@ -91,6 +104,8 @@ export interface PanelState {
   /** The page's footnote file; null while loading. */
   notesText: string | null;
   message: Message | null;
+  /** The page's passages whose answers are being written. */
+  asking: Asking[];
   permissions: PermissionPrompt[];
   /** The latest result of a request that no longer owns the message area. */
   toast: { id: number; text: string } | null;
