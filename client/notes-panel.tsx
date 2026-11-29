@@ -287,6 +287,7 @@ ${notes?.message?.note ?? ""}`);
             theme={theme}
             note={openNote}
             onAsk={actions.ask}
+            source={notes.path}
             onToggleBookmark={actions.toggleBookmark}
             onToggleExcluded={actions.toggleExcluded}
             onEditMemo={actions.editMemo}

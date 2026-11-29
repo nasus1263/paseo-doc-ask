@@ -758,6 +758,98 @@ export interface TempPainter {
   dispose(): void;
 }
 
+/** Each passage's range in the rendered text under `root`, at the repeat nearest its hint. */
+function passageRanges<P extends { text: string; hint: number }>(root: DomElement, passages: readonly P[]): (P & { range: DomRange })[] {
+  let plain = "";
+  const at: { node: DomText; offset: number }[] = [];
+  const walker = document.createTreeWalker(root, SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent ?? "";
+    for (let i = 0; i < text.length; i++) {
+      if (!isKept(text[i])) continue;
+      plain += text[i];
+      at.push({ node, offset: i });
+    }
+  }
+  const found: (P & { range: DomRange })[] = [];
+  for (const passage of passages) {
+    const needle = [...passage.text].filter(isKept).join("");
+    const start = nearestOccurrence(plain, needle, passage.hint);
+    if (start === -1) continue;
+    const first = at[start];
+    const last = at[start + needle.length - 1];
+    const range = document.createRange();
+    range.setStart(first.node, first.offset);
+    range.setEnd(last.node, last.offset + 1);
+    found.push({ ...passage, range });
+  }
+  return found;
+}
+
+const PENDING_NAME = "doc-ask-pending";
+/** A passage whose answer is being written: the footnote highlight, underlined while it waits. */
+const PENDING_STYLE = `background-color: ${MARK_COLOR}; text-decoration: underline dashed rgb(214, 160, 0); text-decoration-thickness: 2px; text-underline-offset: 3px;`;
+let pendingHighlight: SharedHighlight | null = null;
+
+export interface PendingPainter {
+  set(passages: readonly { text: string; hint: number }[]): void;
+  dispose(): void;
+}
+
+/** Paints passages whose answer is still being written inside `container`, like a footnote highlight. */
+export function paintPending(container: unknown): PendingPainter {
+  const globals = globalThis as HighlightGlobals;
+  const registry = globals.CSS?.highlights;
+  if (Platform.OS !== "web" || !container || !registry || !globals.Highlight) return { set() {}, dispose() {} };
+  if (!pendingHighlight) {
+    const style = document.createElement("style");
+    style.textContent = `::highlight(${PENDING_NAME}) { ${PENDING_STYLE} }`;
+    document.head.appendChild(style);
+    pendingHighlight = new globals.Highlight() as unknown as SharedHighlight;
+    registry.set(PENDING_NAME, pendingHighlight);
+  }
+  const highlight = pendingHighlight;
+  const root = container as DomElement;
+  let passages: readonly { text: string; hint: number }[] = [];
+  let painted: DomRange[] = [];
+  let frame = 0;
+  let observer: MutationObserver | null = null;
+  const unpaint = () => {
+    for (const range of painted) highlight.delete(range);
+    painted = [];
+  };
+  const paint = () => {
+    frame = 0;
+    unpaint();
+    painted = passageRanges(root, passages).map((p) => p.range);
+    for (const range of painted) highlight.add(range);
+  };
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(paint);
+  };
+  return {
+    set(next) {
+      if (next.length === 0 && passages.length === 0) return;
+      passages = next;
+      // The view may render again while the answer is written; repaint whenever it changes.
+      if (next.length > 0 && !observer) {
+        observer = new MutationObserver(schedule);
+        observer.observe(root, { childList: true, subtree: true, characterData: true });
+      } else if (next.length === 0 && observer) {
+        observer.disconnect();
+        observer = null;
+      }
+      schedule();
+    },
+    dispose() {
+      observer?.disconnect();
+      observer = null;
+      if (frame) cancelAnimationFrame(frame);
+      unpaint();
+    },
+  };
+}
+
 const TEMP_NAME = "doc-ask-temp-note";
 let tempHighlight: SharedHighlight | null = null;
 
@@ -794,29 +886,8 @@ export function paintTempNotes(
     frame = 0;
     unpaint();
     if (passages.length === 0) return;
-    let plain = "";
-    const at: { node: DomText; offset: number }[] = [];
-    const walker = document.createTreeWalker(root, SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const text = node.textContent ?? "";
-      for (let i = 0; i < text.length; i++) {
-        if (!isKept(text[i])) continue;
-        plain += text[i];
-        at.push({ node, offset: i });
-      }
-    }
-    for (const passage of passages) {
-      const needle = [...passage.text].filter(isKept).join("");
-      const start = nearestOccurrence(plain, needle, passage.hint);
-      if (start === -1) continue;
-      const first = at[start];
-      const last = at[start + needle.length - 1];
-      const range = document.createRange();
-      range.setStart(first.node, first.offset);
-      range.setEnd(last.node, last.offset + 1);
-      highlight.add(range);
-      painted.push({ id: passage.id, range });
-    }
+    painted = passageRanges(root, passages);
+    for (const p of painted) highlight.add(p.range);
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(paint);

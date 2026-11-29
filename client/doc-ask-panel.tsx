@@ -432,7 +432,12 @@ function DocAskViewer(props: PluginFilePanelProps) {
     const note = notesRef.current.find((n) => n.number === number);
     if (!note) return;
     const status = note.meta.comment ? "지시" : `각주 ${number}`;
-    setMessage({ kind: "note", title: "", status, answer: null, note: note.label });
+    // The reader moved to another footnote: requests in flight no longer take the panel back,
+    // they report by toast. A follow-up on this same footnote keeps it.
+    setMessage((current) => {
+      if (!(current?.kind === "pending" && current.note === note.label)) latestRequest.current++;
+      return { kind: "note", title: "", status, answer: null, note: note.label };
+    });
     showSidePanel();
   }, [showSidePanel]);
 
@@ -559,7 +564,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
   const onAction = useCallback(
     (anchor: Anchor, mode: AskMode, text?: string, images?: string[]) => {
       if (mode === "question" && !text) setQuestionAnchor(anchor);
-      else void ask({ anchor, mode, question: text, images });
+      else return ask({ anchor, mode, question: text, images });
     },
     [ask],
   );
@@ -647,11 +652,15 @@ function DocAskViewer(props: PluginFilePanelProps) {
     editMemo: setMemoLabel,
     deleteNote: setDeleteLabel,
     openNote: jumpTo,
-    closeMessage: () => setMessage(null),
+    closeMessage: () => {
+      // Closed by the reader: an answer arriving later does not reopen it.
+      latestRequest.current++;
+      setMessage(null);
+    },
   };
   const actions = useMemo<NotesActions>(
     () => ({
-      ask: (selection, mode, question, images) => actionsRef.current?.ask(selection, mode, question, images),
+      ask: (selection, mode, question, images) => actionsRef.current?.ask(selection, mode, question, images) ?? undefined,
       toggleBookmark: (label) => actionsRef.current?.toggleBookmark(label),
       toggleExcluded: (label) => actionsRef.current?.toggleExcluded?.(label),
       toggleSent: (label) => actionsRef.current?.toggleSent?.(label),
@@ -838,7 +847,7 @@ interface PreviewProps {
   onOpenNote: (number: number) => void;
   /** Receives the preview's reveal function while it is mounted. */
   revealRef: MutableRefObject<((number: number) => Promise<boolean>) | null>;
-  onAction: (anchor: Anchor, mode: AskMode, text?: string, images?: string[]) => void;
+  onAction: (anchor: Anchor, mode: AskMode, text?: string, images?: string[]) => Promise<void> | void;
   onComment: (anchor: Anchor, comment: string, excluded: boolean, images: string[]) => Promise<boolean>;
   onEditComment: (label: string, comment: string, excluded: boolean, images: string[]) => Promise<boolean>;
   /** What editing footnote `number` starts from; null when it is not an instruction. */
@@ -972,7 +981,7 @@ function PreviewView({
               }}
               onAsk={(mode, typed, images) => {
                 const picked = anchor();
-                if (picked) onAction(picked, mode, typed, images);
+                if (picked) return onAction(picked, mode, typed, images);
               }}
             />
           ) : null}
@@ -1583,6 +1592,7 @@ export function NoteDetail({
   theme,
   note,
   onAsk,
+  source,
   onToggleBookmark,
   onToggleExcluded,
   onEditMemo,
@@ -1600,7 +1610,9 @@ export function NoteDetail({
    * painted pink, and how to add or edit one.
    */
   instructions?: FootnoteInstructions;
-  onAsk: (selection: NoteSelection, mode: AskMode, question?: string, images?: string[]) => void;
+  onAsk: (selection: NoteSelection, mode: AskMode, question?: string, images?: string[]) => Promise<unknown> | void;
+  /** The document or conversation the footnote belongs to, naming its passages pending an answer. */
+  source?: string;
   onToggleBookmark: (label: string) => void;
   /** Present for an agent conversation, whose unsent instructions can be held back. */
   onToggleExcluded?: (label: string) => void;
@@ -1632,7 +1644,7 @@ export function NoteDetail({
     typed,
     attached,
     open: openSelection,
-  } = useSelectionDraft(content, undefined, true);
+  } = useSelectionDraft(content, undefined, true, source && note ? `note:${source}#${note.label}` : undefined);
   // Only a footnote can be asked about; a request's status text is not.
   useEffect(() => {
     if (selection && !showsNote) discardSelection();

@@ -98,7 +98,7 @@ class ChatController {
       ask: (selection, mode, question, images) => {
         if (mode === "question" && !question)
           this.set({ dialog: { kind: "question", label: selection.label, selected: selection.text } });
-        else void this.askNote(selection.label, selection.text, mode, question, selection.whole, images);
+        else return this.askNote(selection.label, selection.text, mode, question, selection.whole, images);
       },
       toggleBookmark: (label) => void this.changeMeta(label, toggledBookmark),
       toggleExcluded: (label) => void this.changeMeta(label, (meta) => ({ ...meta, excluded: !meta.excluded })),
@@ -111,7 +111,11 @@ class ChatController {
       editMemo: (label) => this.set({ dialog: { kind: "memo", label } }),
       deleteNote: (label) => this.set({ dialog: { kind: "delete", label } }),
       openNote: (label) => this.openNote(label),
-      closeMessage: () => this.set({ message: null }),
+      closeMessage: () => {
+        // Closed by the reader: an answer arriving later does not reopen it.
+        this.latestRequest++;
+        this.set({ message: null });
+      },
     };
   }
 
@@ -259,6 +263,10 @@ class ChatController {
     const note = this.notes().find((n) => n.label === label);
     if (!note) return;
     const status = note.meta.comment ? "지시" : `각주 ${note.number}`;
+    // The reader moved to another footnote: requests in flight no longer take the panel back,
+    // they report by toast. A follow-up on this same footnote keeps it.
+    const current = this.state.message;
+    if (!(current?.kind === "pending" && current.note === label)) this.latestRequest++;
     this.set({ message: { kind: "note", title: "", status, answer: null, note: label } });
     this.showSidePanel();
     const key = note.meta.anchor?.message;

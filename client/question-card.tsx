@@ -149,7 +149,7 @@ function CardNotes({ card, agentId, theme }: { card: unknown; agentId: string; t
               const selection = picked();
               if (!selection) return;
               if (mode === "question" && !text) setQuestion(selection);
-              else void controller.askMessage(selection, mode, text, images);
+              else return controller.askMessage(selection, mode, text, images);
             }}
           />
         ) : null}

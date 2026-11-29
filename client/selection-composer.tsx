@@ -8,7 +8,8 @@ import { ImageStrip, useImageAttachments } from "./image-attachments";
 import { textareaKeys } from "./textarea-keys";
 import type { Theme } from "./doc-ask-panel";
 import { newTempNoteId, useTempNotes } from "./temp-notes";
-import { ASK_ACTIONS, holdHighlight, keepSelectionOnPress, paintTempNotes, type TempPainter, watchSelection } from "./web";
+import { trackPending, usePendingPassages } from "./pending-passages";
+import { ASK_ACTIONS, holdHighlight, keepSelectionOnPress, type PendingPainter, paintPending, paintTempNotes, type TempPainter, watchSelection } from "./web";
 
 /**
  * The box that opens where a selection ends, shared by documents and agent answers: a focused
@@ -58,6 +59,8 @@ export interface SelectionDraft {
   excluded?: boolean;
   /** Images to start with, by stored id: those of a reopened 임시 각주 or an edited instruction. */
   images?: string[];
+  /** Where the passage shows as pending while an answer about it is written. */
+  pendingKey?: string;
 }
 
 /** Where 임시 각주 of a view are kept: `file` names the document or agent, `scope` the message. */
@@ -79,6 +82,8 @@ export function useSelectionDraft(
   container: RefObject<View | null>,
   temp?: TempNoteTarget,
   confirmClose = false,
+  /** Names the view for passages pending an answer; by default the 임시 각주 target. */
+  pendingKey: string | undefined = temp?.file ? `${temp.file}|${temp.scope}` : undefined,
 ): {
   draft: SelectionDraft | null;
   /** Closes the box; `submitted` when its text was sent, which consumes a reopened 임시 각주. */
@@ -128,12 +133,13 @@ export function useSelectionDraft(
     }
     pending.current = null;
     setClosing(false);
+    if (next && pendingKey) next = { ...next, pendingKey };
     open.current = next;
     typed.current = next?.initial ?? "";
     attached.current = next?.images ?? [];
     if (!next) focused.current = false;
     setDraft(next);
-  }, []);
+  }, [pendingKey]);
 
   // Leaving typed text unsent asks first when `confirmClose`; nothing else moves the box meanwhile.
   const request = useCallback(
@@ -185,6 +191,19 @@ export function useSelectionDraft(
   useEffect(() => {
     painter.current?.set(tempNotes.notes);
   }, [tempNotes.notes]);
+  // A passage asked about shows highlighted from the moment it is asked, until its answer is in.
+  const pendingPassages = usePendingPassages(pendingKey);
+  const pendingPainter = useRef<PendingPainter | null>(null);
+  useEffect(() => {
+    pendingPainter.current = paintPending(container.current);
+    return () => {
+      pendingPainter.current?.dispose();
+      pendingPainter.current = null;
+    };
+  }, [container]);
+  useEffect(() => {
+    pendingPainter.current?.set(pendingPassages);
+  }, [pendingPassages]);
   // Leaving the view keeps what was typed too.
   useEffect(() => () => replace(null), [replace]);
   useEffect(() => (draft ? holdHighlight(draft.range) : undefined), [draft]);
@@ -250,8 +269,11 @@ export function SelectionComposer({
    * Absent where there are no comments.
    */
   onComment?: (text: string, options: { excluded: boolean; images: string[] }) => Promise<boolean>;
-  /** Asks the AI; `text` is the typed request or question, if any; `images` the pasted ones. */
-  onAsk: (mode: AskMode, text: string | undefined, images: string[]) => void;
+  /**
+   * Asks the AI; `text` is the typed request or question, if any; `images` the pasted ones.
+   * Returns the request, while which the passage shows as pending; nothing when none started.
+   */
+  onAsk: (mode: AskMode, text: string | undefined, images: string[]) => Promise<unknown> | void;
   /** Closes the box; `submitted` once its text was sent. */
   onClose: (submitted?: boolean) => void;
   /** Whether closing waits for the reader to confirm dropping the typed text. */
@@ -322,7 +344,8 @@ export function SelectionComposer({
       input.current?.focus();
       return;
     }
-    onAsk(mode, typedText, attachments.ids);
+    const request = onAsk(mode, typedText, attachments.ids);
+    if (request && draft.pendingKey) trackPending(draft.pendingKey, { text: draft.text, hint: keptLength(draft.prefix) }, request);
     onClose(true);
   };
 

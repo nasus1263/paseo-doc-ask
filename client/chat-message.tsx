@@ -183,7 +183,7 @@ export function ChatMessage({
               const selection = picked();
               if (!selection) return;
               if (mode === "question" && !typed) setQuestion(selection);
-              else void controller.askMessage(selection, mode, typed, images);
+              else return controller.askMessage(selection, mode, typed, images);
             }}
           />
         ) : null}
