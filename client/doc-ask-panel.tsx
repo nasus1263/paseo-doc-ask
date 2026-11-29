@@ -1630,6 +1630,7 @@ export function NoteDetail({
   const answer = showsNote ? note.content : message.answer;
   // A follow-up being written shows below the footnote it will join.
   const draft = showsNote && message.kind === "pending" ? message.answer : null;
+  const streamsCard = !showsNote && message.kind === "pending" && !!message.title;
   const memo = showsNote ? note.meta.memo : undefined;
   const content = useRef<View>(null);
   // Selecting text in the footnote opens the same box as in documents and agent answers.
@@ -1874,9 +1875,18 @@ export function NoteDetail({
         </View>
       ) : null}
       {/* A footnote starts with its own bold title. */}
-      {message.title && !showsNote ? <RequestTitle title={message.title} theme={theme} /> : null}
+      {/* A new question being answered is drawn as the card its footnote will become. */}
+      {streamsCard ? (
+        <View style={styles.unit}>
+          <TitledUnit unit={`**${message.title!.replace(/\s+/g, " ").trim()}**\n\n${message.answer ?? ""}`} theme={theme}>
+            {(body) => <RichMarkdown text={body} theme={theme} bases={imageBases} />}
+          </TitledUnit>
+        </View>
+      ) : message.title && !showsNote ? (
+        <RequestTitle title={message.title} theme={theme} />
+      ) : null}
       {/* Always mounted: the selection box watches it from the first render. */}
-      <View ref={content} style={answer ? styles.units : styles.hidden}>
+      <View ref={content} style={answer && !streamsCard ? styles.units : styles.hidden}>
         {answer ? (
           <>
           {/* A footnote shows its original note and each follow-up as a unit of its own. */}
@@ -1921,7 +1931,7 @@ export function NoteDetail({
                 </View>
               );
             })
-          ) : (
+          ) : streamsCard ? null : (
             <RichMarkdown text={answer} theme={theme} bases={imageBases} />
           )}
           {draft ? (
