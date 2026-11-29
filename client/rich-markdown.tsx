@@ -40,7 +40,12 @@ function VisualFrame({ kind, code, theme }: { kind: "svg" | "html"; code: string
   return <View ref={host} style={{ marginVertical: 6 }} />;
 }
 
-/** `text` with images on local paths turned into data URLs once the daemon has read them. */
+/**
+ * `text` with images on local paths turned into URLs once the daemon has read them. On the web
+ * they are blob: URLs, not the data URLs the daemon sends: Paseo's web Markdown parser copies
+ * its text onto a small WASM stack, and a long data URL overflows it and leaves every Markdown
+ * view in the app showing raw text until a reload.
+ */
 export function useLocalImages(text: string, bases: readonly string[]): string {
   const read = useRpc(imageReadRpc);
   const paths = useMemo(() => localImagePaths(text), [text]);
@@ -49,17 +54,27 @@ export function useLocalImages(text: string, bases: readonly string[]): string {
   useEffect(() => {
     if (!key) return;
     let live = true;
-    Promise.all(paths.map((path) => read({ path, bases: [...bases] }).catch(() => ({ url: null })))).then(
-      (results) => {
-        const map = new Map<string, string>();
-        results.forEach(({ url }, i) => {
-          if (url) map.set(paths[i]!, url);
-        });
-        if (live) setUrls({ key, map });
-      },
-    );
+    const created: string[] = [];
+    const revoke = () => created.splice(0).forEach((url) => URL.revokeObjectURL(url));
+    const load = async (path: string) => {
+      const { url } = await read({ path, bases: [...bases] });
+      if (!url || Platform.OS !== "web") return url;
+      const blobUrl = URL.createObjectURL(await (await fetch(url)).blob());
+      created.push(blobUrl);
+      return blobUrl;
+    };
+    Promise.all(paths.map((path) => load(path).catch(() => null))).then((results) => {
+      // Cleanup already ran: drop what finished after it.
+      if (!live) return revoke();
+      const map = new Map<string, string>();
+      results.forEach((url, i) => {
+        if (url) map.set(paths[i]!, url);
+      });
+      setUrls({ key, map });
+    });
     return () => {
       live = false;
+      revoke();
     };
     // `key` covers bases and paths.
     // eslint-disable-next-line react-hooks/exhaustive-deps
