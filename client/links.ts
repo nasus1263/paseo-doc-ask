@@ -16,60 +16,61 @@ import {
 } from "../shared/links";
 import { interceptSystemLinkClicks } from "./web";
 
+/** What clicking a link does: open its target with the system, or say nothing is there. */
+type LinkAction = { kind: "system"; path: string } | { kind: "missing"; written: string };
+
 /**
- * Clicking a link inside `host` to a folder or an HTML file opens it with the system instead of
- * Paseo: a folder in the file manager, an HTML file in the default browser. Targets are looked
- * up as written from each of `bases`, then under `root`; links nothing is found for keep Paseo's
- * behavior.
+ * Checks what each link inside `host` points at before it is clicked: as written from each of
+ * `bases`, then under `root`, and for files also by name in the workspace. A folder opens in the
+ * file manager and an HTML file in the default browser; other files open in Paseo as before; a
+ * link with nothing found only reports that it does not exist.
  */
 export function useSystemLinkClicks(host: RefObject<unknown>, text: string, bases: string[], root: string) {
   const findFolders = useRpc(findFoldersRpc);
   const resolveFiles = useRpc(resolveLinksRpc);
   const openInSystem = useRpc(openInSystemRpc);
   const toast = useToast();
-  const folderLinks = useMemo(() => extractFolderLinks(text), [text]);
-  const htmlLinks = useMemo(
-    () =>
-      extractLinkTokens(text)
-        .filter((token) => SYSTEM_OPENED_FILE.test(token.target.path))
-        .map((token): FolderLink => ({ label: token.label, path: token.target.path })),
+  const links = useMemo(
+    () => [
+      ...extractFolderLinks(text),
+      ...extractLinkTokens(text).map((token): FolderLink => ({ label: token.label, path: token.target.path })),
+    ],
     [text],
   );
-  const key =
-    root && folderLinks.length + htmlLinks.length > 0 ? JSON.stringify([bases, root, folderLinks, htmlLinks]) : null;
-  const targets = useRef(new Map<string, string>());
+  const key = root && links.length > 0 ? JSON.stringify([bases, root, links]) : null;
+  const actions = useRef(new Map<string, LinkAction>());
 
   useEffect(() => {
-    targets.current = new Map();
+    actions.current = new Map();
     if (!key) return;
     let live = true;
-    const folderPaths = [...new Set(folderLinks.map((link) => link.path))];
-    const htmlPaths = [...new Set(htmlLinks.map((link) => link.path))];
-    Promise.all([
-      folderPaths.length > 0 ? findFolders({ bases, root, paths: folderPaths }) : { results: [] },
-      htmlPaths.length > 0 ? resolveFiles({ bases, root, paths: htmlPaths }) : { results: [] },
-    ]).then(
+    // The RPCs take at most 500 paths; links past them keep Paseo's behavior.
+    const paths = [...new Set(links.map((link) => link.path))].slice(0, 500);
+    Promise.all([findFolders({ bases, root, paths }), resolveFiles({ bases, root, paths })]).then(
       ([folders, files]) => {
         if (!live) return;
-        const found = new Map<string, string>();
-        folderPaths.forEach((path, i) => {
+        const byPath = new Map<string, LinkAction | "paseo">();
+        paths.forEach((path, i) => {
           const folder = folders.results[i];
-          if (folder) found.set(`d:${path}`, folder);
-        });
-        htmlPaths.forEach((path, i) => {
           const file = files.results[i];
-          if (file?.status === "found") found.set(`f:${path}`, file.path);
+          if (folder) byPath.set(path, { kind: "system", path: folder });
+          else if (file?.status === "found")
+            byPath.set(path, SYSTEM_OPENED_FILE.test(file.path) ? { kind: "system", path: file.path } : "paseo");
+          else byPath.set(path, { kind: "missing", written: path });
         });
-        for (const link of folderLinks) {
-          const path = found.get(`d:${link.path}`);
-          if (path) targets.current.set(shownText(link.label), path);
+        const next = new Map<string, LinkAction>();
+        const toPaseo = new Set<string>();
+        for (const link of links) {
+          const label = shownText(link.label);
+          const action = byPath.get(link.path);
+          // One label can be written for several links; a found target wins over a missing one.
+          if (action === "paseo") toPaseo.add(label);
+          else if (action && (action.kind === "system" || !next.has(label))) next.set(label, action);
         }
-        for (const link of htmlLinks) {
-          const path = found.get(`f:${link.path}`);
-          if (path) targets.current.set(shownText(link.label), path);
-        }
+        for (const label of toPaseo) if (next.get(label)?.kind === "missing") next.delete(label);
+        actions.current = next;
       },
-      (cause: unknown) => console.warn("[doc-ask] finding link targets failed", cause),
+      (cause: unknown) => console.warn("[doc-ask] checking link targets failed", cause),
     );
     return () => {
       live = false;
@@ -80,18 +81,20 @@ export function useSystemLinkClicks(host: RefObject<unknown>, text: string, base
 
   useEffect(
     () =>
-      interceptSystemLinkClicks(
-        host.current,
-        (shown) => targets.current.get(shownText(shown)) ?? null,
-        (path) => {
+      interceptSystemLinkClicks(host.current, (shown) => {
+        const action = actions.current.get(shownText(shown));
+        if (!action) return null;
+        if (action.kind === "missing") return () => toast.error(`존재하지 않는 경로입니다: ${action.written}`);
+        const { path } = action;
+        return () => {
           openInSystem({ path }).then(
             ({ opened }) => {
               if (!opened) toast.error(`열 수 없습니다: ${path}`);
             },
             () => toast.error(`열 수 없습니다: ${path}`),
           );
-        },
-      ),
+        };
+      }),
     [host, openInSystem, toast],
   );
 }

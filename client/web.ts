@@ -1276,14 +1276,13 @@ interface DomLinkNode {
 declare function getComputedStyle(element: unknown): { cursor: string };
 
 /**
- * Takes clicks on links inside `node` that `targetOf` maps to a path (by the link's text) away
- * from Paseo and hands the path to `onTarget`. A link is an element under the pointer drawn
+ * Takes clicks on links inside `node` that `actionFor` has an action for (by the link's text)
+ * away from Paseo and runs the action instead. A link is an element under the pointer drawn
  * with a pointer cursor. Returns the cleanup; a no-op off the web.
  */
 export function interceptSystemLinkClicks(
   node: unknown,
-  targetOf: (text: string) => string | null,
-  onTarget: (path: string) => void,
+  actionFor: (text: string) => (() => void) | null,
 ): () => void {
   if (Platform.OS !== "web" || !node) return () => {};
   const element = node as DomElement;
@@ -1295,12 +1294,12 @@ export function interceptSystemLinkClicks(
     while (current && current !== node) {
       if (getComputedStyle(current).cursor === "pointer") {
         // A footnote mark inside a link is drawn with a pointer too; its text is only part of the label.
-        const target = targetOf((current.textContent ?? "").trim());
-        if (target) {
+        const action = actionFor((current.textContent ?? "").trim());
+        if (action) {
           event.preventDefault();
           event.stopImmediatePropagation?.();
           event.stopPropagation?.();
-          onTarget(target);
+          action();
           return;
         }
       }
