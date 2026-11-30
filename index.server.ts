@@ -6,7 +6,7 @@ import { commitFootnotes } from "./server/commit";
 import { createExplain, resetContext } from "./server/explainer";
 import { loadImage, saveImage } from "./server/image-store";
 import { readImage } from "./server/images";
-import { findFolders, revealFolder } from "./server/folders";
+import { findFolders, openInSystem } from "./server/folders";
 import { resolveLinks } from "./server/links";
 import { permissionPrompts } from "./server/prompts";
 import { followAnswer } from "./server/stream";
@@ -23,7 +23,7 @@ import {
   promptSettings,
   resetRpc,
 } from "./shared/explain";
-import { findFoldersRpc, resolveLinksRpc, revealFolderRpc } from "./shared/links";
+import { findFoldersRpc, openInSystemRpc, resolveLinksRpc } from "./shared/links";
 import { chatNotesReadRpc, chatNotesWriteRpc, chatSettings, directivesSearchRpc } from "./shared/chat";
 import { permissionPromptsStream, permissionRespondRpc } from "./shared/permission";
 import { tempNotesReadRpc, tempNotesWriteRpc } from "./shared/temp-notes";
@@ -69,7 +69,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(bookmarksRpc, listWorkspaceBookmarks);
   server.handle(resolveLinksRpc, resolveLinks);
   server.handle(findFoldersRpc, findFolders);
-  server.handle(revealFolderRpc, revealFolder);
+  server.handle(openInSystemRpc, openInSystem);
   server.handle(chatNotesReadRpc, readChatNotes);
   server.handle(chatNotesWriteRpc, writeChatNotes);
   server.handle(directivesSearchRpc, () => ({ items: [] }));

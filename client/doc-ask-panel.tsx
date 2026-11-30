@@ -74,7 +74,7 @@ import {
   refreshNotes,
   withdrawNotes,
 } from "./notes-store";
-import { useFolderLinkClicks, useLinkedMarkdown } from "./links";
+import { useSystemLinkClicks, useLinkedMarkdown } from "./links";
 
 export type Theme = PluginFilePanelProps["theme"];
 
@@ -889,7 +889,7 @@ function PreviewView({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const tempTarget = useMemo(() => ({ file: `doc:${documentPath}`, scope: "" }), [documentPath]);
   const { draft, close, focused, typed, attached, open } = useSelectionDraft(content, tempTarget);
-  useFolderLinkClicks(content, body, linkBases, linkBases.at(-1) ?? "");
+  useSystemLinkClicks(content, body, linkBases, linkBases.at(-1) ?? "");
   const decorations = useRef<ReturnType<typeof decoratePreview> | null>(null);
   const onHoverRef = useRef(onHover);
   onHoverRef.current = onHover;

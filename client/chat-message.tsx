@@ -9,7 +9,7 @@ import { type MessageSelection, useChatController } from "./chat-controller";
 import { ChipPanel } from "./directive-attachment";
 import { FootnoteTooltip, QuestionModal } from "./doc-ask-panel";
 import { focusComposer } from "./host";
-import { useFolderLinkClicks, useResolvedMarkdown } from "./links";
+import { useSystemLinkClicks, useResolvedMarkdown } from "./links";
 import { SelectionComposer, useSelectionDraft } from "./selection-composer";
 import {
   chatViewport,
@@ -48,7 +48,7 @@ export function ChatMessage({
   const linkedBody = useResolvedMarkdown(body, [cwd || root, root], root) ?? body;
   const content = useRef<View>(null);
   const folderBases = useMemo(() => [cwd || root, root], [cwd, root]);
-  useFolderLinkClicks(content, body, folderBases, root);
+  useSystemLinkClicks(content, body, folderBases, root);
   const decorations = useRef<PreviewDecorations | null>(null);
   const [question, setQuestion] = useState<MessageSelection | null>(null);
   const tempTarget = useMemo(() => ({ file: `agent:${agentId}`, scope: key }), [agentId, key]);

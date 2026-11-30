@@ -7,64 +7,92 @@ import {
   extractFolderLinks,
   extractLinkTokens,
   findFoldersRpc,
+  type FolderLink,
+  openInSystemRpc,
   type Resolution,
   resolveLinksRpc,
-  revealFolderRpc,
   rewriteLinks,
+  SYSTEM_OPENED_FILE,
 } from "../shared/links";
-import { interceptFolderClicks } from "./web";
+import { interceptSystemLinkClicks } from "./web";
 
 /**
- * Clicking a link to a folder inside `host` opens the folder in the system file manager instead
- * of Paseo's file explorer. Folders are looked up as written from each of `bases`, then under
- * `root`; links the daemon finds no folder for keep Paseo's behavior.
+ * Clicking a link inside `host` to a folder or an HTML file opens it with the system instead of
+ * Paseo: a folder in the file manager, an HTML file in the default browser. Targets are looked
+ * up as written from each of `bases`, then under `root`; links nothing is found for keep Paseo's
+ * behavior.
  */
-export function useFolderLinkClicks(host: RefObject<unknown>, text: string, bases: string[], root: string) {
-  const find = useRpc(findFoldersRpc);
-  const reveal = useRpc(revealFolderRpc);
+export function useSystemLinkClicks(host: RefObject<unknown>, text: string, bases: string[], root: string) {
+  const findFolders = useRpc(findFoldersRpc);
+  const resolveFiles = useRpc(resolveLinksRpc);
+  const openInSystem = useRpc(openInSystemRpc);
   const toast = useToast();
-  const links = useMemo(() => extractFolderLinks(text), [text]);
-  const key = root && links.length > 0 ? JSON.stringify([bases, root, links]) : null;
-  const folders = useRef(new Map<string, string>());
+  const folderLinks = useMemo(() => extractFolderLinks(text), [text]);
+  const htmlLinks = useMemo(
+    () =>
+      extractLinkTokens(text)
+        .filter((token) => SYSTEM_OPENED_FILE.test(token.target.path))
+        .map((token): FolderLink => ({ label: token.label, path: token.target.path })),
+    [text],
+  );
+  const key =
+    root && folderLinks.length + htmlLinks.length > 0 ? JSON.stringify([bases, root, folderLinks, htmlLinks]) : null;
+  const targets = useRef(new Map<string, string>());
 
   useEffect(() => {
-    folders.current = new Map();
+    targets.current = new Map();
     if (!key) return;
     let live = true;
-    const paths = [...new Set(links.map((link) => link.path))];
-    find({ bases, root, paths }).then(
-      ({ results }) => {
+    const folderPaths = [...new Set(folderLinks.map((link) => link.path))];
+    const htmlPaths = [...new Set(htmlLinks.map((link) => link.path))];
+    Promise.all([
+      folderPaths.length > 0 ? findFolders({ bases, root, paths: folderPaths }) : { results: [] },
+      htmlPaths.length > 0 ? resolveFiles({ bases, root, paths: htmlPaths }) : { results: [] },
+    ]).then(
+      ([folders, files]) => {
         if (!live) return;
-        const byPath = new Map(paths.map((path, i) => [path, results[i] ?? null] as const));
-        for (const link of links) {
-          const folder = byPath.get(link.path);
-          if (folder) folders.current.set(shownText(link.label), folder);
+        const found = new Map<string, string>();
+        folderPaths.forEach((path, i) => {
+          const folder = folders.results[i];
+          if (folder) found.set(`d:${path}`, folder);
+        });
+        htmlPaths.forEach((path, i) => {
+          const file = files.results[i];
+          if (file?.status === "found") found.set(`f:${path}`, file.path);
+        });
+        for (const link of folderLinks) {
+          const path = found.get(`d:${link.path}`);
+          if (path) targets.current.set(shownText(link.label), path);
+        }
+        for (const link of htmlLinks) {
+          const path = found.get(`f:${link.path}`);
+          if (path) targets.current.set(shownText(link.label), path);
         }
       },
-      (cause: unknown) => console.warn("[doc-ask] finding folders failed", cause),
+      (cause: unknown) => console.warn("[doc-ask] finding link targets failed", cause),
     );
     return () => {
       live = false;
     };
-    // `key` covers bases, root, and links.
+    // `key` covers bases, root, and the links.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, find]);
+  }, [key, findFolders, resolveFiles]);
 
   useEffect(
     () =>
-      interceptFolderClicks(
+      interceptSystemLinkClicks(
         host.current,
-        (shown) => folders.current.get(shownText(shown)) ?? null,
+        (shown) => targets.current.get(shownText(shown)) ?? null,
         (path) => {
-          reveal({ path }).then(
+          openInSystem({ path }).then(
             ({ opened }) => {
-              if (!opened) toast.error(`폴더를 열 수 없습니다: ${path}`);
+              if (!opened) toast.error(`열 수 없습니다: ${path}`);
             },
-            () => toast.error(`폴더를 열 수 없습니다: ${path}`),
+            () => toast.error(`열 수 없습니다: ${path}`),
           );
         },
       ),
-    [host, reveal, toast],
+    [host, openInSystem, toast],
   );
 }
 

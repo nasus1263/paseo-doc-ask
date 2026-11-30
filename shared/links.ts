@@ -90,9 +90,15 @@ export const findFoldersRpc = defineRpc({
   output: z.object({ results: z.array(z.string().nullable()) }),
 });
 
-/** Opens a folder in the system file manager on the daemon's machine. */
-export const revealFolderRpc = defineRpc({
-  name: "doc-ask.reveal-folder",
+/** Files opened with the system's default app (a browser) instead of in Paseo. */
+export const SYSTEM_OPENED_FILE = /\.html?$/i;
+
+/**
+ * Opens a folder in the system file manager, or an HTML file in the default browser, on the
+ * daemon's machine.
+ */
+export const openInSystemRpc = defineRpc({
+  name: "doc-ask.open-in-system",
   input: z.object({ path: z.string() }),
   output: z.object({ opened: z.boolean() }),
 });

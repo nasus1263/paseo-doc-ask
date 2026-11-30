@@ -1276,14 +1276,14 @@ interface DomLinkNode {
 declare function getComputedStyle(element: unknown): { cursor: string };
 
 /**
- * Takes clicks on links inside `node` that `folderOf` maps to a folder (by the link's text) away
- * from Paseo and hands the folder to `onFolder`. A link is an element under the pointer drawn
+ * Takes clicks on links inside `node` that `targetOf` maps to a path (by the link's text) away
+ * from Paseo and hands the path to `onTarget`. A link is an element under the pointer drawn
  * with a pointer cursor. Returns the cleanup; a no-op off the web.
  */
-export function interceptFolderClicks(
+export function interceptSystemLinkClicks(
   node: unknown,
-  folderOf: (text: string) => string | null,
-  onFolder: (path: string) => void,
+  targetOf: (text: string) => string | null,
+  onTarget: (path: string) => void,
 ): () => void {
   if (Platform.OS !== "web" || !node) return () => {};
   const element = node as DomElement;
@@ -1295,12 +1295,12 @@ export function interceptFolderClicks(
     while (current && current !== node) {
       if (getComputedStyle(current).cursor === "pointer") {
         // A footnote mark inside a link is drawn with a pointer too; its text is only part of the label.
-        const folder = folderOf((current.textContent ?? "").trim());
-        if (folder) {
+        const target = targetOf((current.textContent ?? "").trim());
+        if (target) {
           event.preventDefault();
           event.stopImmediatePropagation?.();
           event.stopPropagation?.();
-          onFolder(folder);
+          onTarget(target);
           return;
         }
       }
