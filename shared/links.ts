@@ -104,8 +104,8 @@ export const openInSystemRpc = defineRpc({
 });
 
 /**
- * Links and code spans outside fenced code blocks whose targets read as folders, not files or
- * URLs. Whether each is a folder is up to the daemon.
+ * Links and path-like code spans outside fenced code blocks that name local paths, not URLs.
+ * Whether each exists, and is a folder, is up to the daemon.
  */
 export function extractFolderLinks(text: string): FolderLink[] {
   const fences = fencedRanges(text);
@@ -128,18 +128,16 @@ export function extractFolderLinks(text: string): FolderLink[] {
   return links;
 }
 
-/** `raw` as a folder path with forward slashes, or null when it is a URL, an anchor, or a file. */
+/**
+ * `raw` as a local path with forward slashes, without a line fragment, or null when it is a URL
+ * or an anchor. Any local path may be a folder, a dotted name included; the daemon checks.
+ */
 function folderTarget(raw: string): string | null {
-  const value = raw.trim();
-  if (!value || value.startsWith("#") || value.includes("?")) return null;
+  const value = raw.trim().replace(/#.*$/, "");
+  if (!value || value.includes("?")) return null;
   if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value) && !/^[A-Za-z]:([\\/]|$)/.test(value)) return null;
-  const slashed = value.replace(/\\/g, "/");
-  const explicit = slashed.endsWith("/");
-  const path = slashed.replace(/\/+$/, "");
-  if (!path) return null;
-  const name = path.split("/").at(-1) ?? "";
-  if (!explicit && /.\.[A-Za-z0-9_-]{1,12}$/.test(name)) return null;
-  return path;
+  const path = value.replace(/\\/g, "/").replace(/\/+$/, "");
+  return path || null;
 }
 
 /** Each distinct path the tokens name, in first-seen order. */
