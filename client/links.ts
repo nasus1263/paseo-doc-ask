@@ -1,13 +1,77 @@
 import { useRpc } from "@getpaseo/plugin/client";
-import { useEffect, useMemo, useState } from "react";
+import { useToast } from "@getpaseo/plugin/client/ui";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   directoryOf,
   distinctPaths,
+  extractFolderLinks,
   extractLinkTokens,
+  findFoldersRpc,
   type Resolution,
   resolveLinksRpc,
+  revealFolderRpc,
   rewriteLinks,
 } from "../shared/links";
+import { interceptFolderClicks } from "./web";
+
+/**
+ * Clicking a link to a folder inside `host` opens the folder in the system file manager instead
+ * of Paseo's file explorer. Folders are looked up as written from each of `bases`, then under
+ * `root`; links the daemon finds no folder for keep Paseo's behavior.
+ */
+export function useFolderLinkClicks(host: RefObject<unknown>, text: string, bases: string[], root: string) {
+  const find = useRpc(findFoldersRpc);
+  const reveal = useRpc(revealFolderRpc);
+  const toast = useToast();
+  const links = useMemo(() => extractFolderLinks(text), [text]);
+  const key = root && links.length > 0 ? JSON.stringify([bases, root, links]) : null;
+  const folders = useRef(new Map<string, string>());
+
+  useEffect(() => {
+    folders.current = new Map();
+    if (!key) return;
+    let live = true;
+    const paths = [...new Set(links.map((link) => link.path))];
+    find({ bases, root, paths }).then(
+      ({ results }) => {
+        if (!live) return;
+        const byPath = new Map(paths.map((path, i) => [path, results[i] ?? null] as const));
+        for (const link of links) {
+          const folder = byPath.get(link.path);
+          if (folder) folders.current.set(shownText(link.label), folder);
+        }
+      },
+      (cause: unknown) => console.warn("[doc-ask] finding folders failed", cause),
+    );
+    return () => {
+      live = false;
+    };
+    // `key` covers bases, root, and links.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, find]);
+
+  useEffect(
+    () =>
+      interceptFolderClicks(
+        host.current,
+        (shown) => folders.current.get(shownText(shown)) ?? null,
+        (path) => {
+          reveal({ path }).then(
+            ({ opened }) => {
+              if (!opened) toast.error(`폴더를 열 수 없습니다: ${path}`);
+            },
+            () => toast.error(`폴더를 열 수 없습니다: ${path}`),
+          );
+        },
+      ),
+    [host, reveal, toast],
+  );
+}
+
+/** A link label as it reads on screen: without Markdown emphasis or code marks. */
+function shownText(label: string): string {
+  return label.replace(/[`*_~]/g, "").replace(/\s+/g, " ").trim();
+}
 
 /**
  * `text` with its file links pointed at the files they mean. Paseo resolves a link in this panel

@@ -1,0 +1,45 @@
+import { spawn } from "node:child_process";
+import { stat } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
+import type { RpcInput } from "@getpaseo/plugin";
+import type { findFoldersRpc, revealFolderRpc } from "../shared/links";
+
+/** For each path, the first folder it names: as written, from each base, then under the root. */
+export async function findFolders({ bases, root, paths }: RpcInput<typeof findFoldersRpc>) {
+  const results: Array<string | null> = [];
+  for (const path of paths) {
+    const candidates = isAbsolute(path) ? [path] : [...bases, root].map((base) => join(base, path));
+    let found: string | null = null;
+    for (const candidate of candidates) {
+      if (await isDirectory(candidate)) {
+        found = resolve(candidate).replace(/\\/g, "/");
+        break;
+      }
+    }
+    results.push(found);
+  }
+  return { results };
+}
+
+/** Opens an existing folder in Explorer, Finder, or the desktop's file manager. */
+export async function revealFolder({ path }: RpcInput<typeof revealFolderRpc>) {
+  if (!isAbsolute(path) || !(await isDirectory(path))) return { opened: false };
+  const [command, args] =
+    process.platform === "win32"
+      ? ["explorer.exe", [resolve(path)]]
+      : process.platform === "darwin"
+        ? ["open", [path]]
+        : ["xdg-open", [path]];
+  const child = spawn(command, args, { detached: true, stdio: "ignore" });
+  child.on("error", () => {});
+  child.unref();
+  return { opened: true };
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}

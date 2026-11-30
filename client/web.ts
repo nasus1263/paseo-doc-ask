@@ -1269,6 +1269,48 @@ export function onClickCapture(node: unknown, handler: () => void): () => void {
   return () => element.removeEventListener("click", listener, true);
 }
 
+interface DomLinkNode {
+  textContent: string | null;
+  parentElement: DomLinkNode | null;
+}
+declare function getComputedStyle(element: unknown): { cursor: string };
+
+/**
+ * Takes clicks on links inside `node` that `folderOf` maps to a folder (by the link's text) away
+ * from Paseo and hands the folder to `onFolder`. A link is an element under the pointer drawn
+ * with a pointer cursor. Returns the cleanup; a no-op off the web.
+ */
+export function interceptFolderClicks(
+  node: unknown,
+  folderOf: (text: string) => string | null,
+  onFolder: (path: string) => void,
+): () => void {
+  if (Platform.OS !== "web" || !node) return () => {};
+  const element = node as DomElement;
+  const listener: DomListener = (event) => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const selection = document.getSelection();
+    if (selection && !selection.isCollapsed) return;
+    let current = event.target as DomLinkNode | null;
+    while (current && current !== node) {
+      if (getComputedStyle(current).cursor === "pointer") {
+        // A footnote mark inside a link is drawn with a pointer too; its text is only part of the label.
+        const folder = folderOf((current.textContent ?? "").trim());
+        if (folder) {
+          event.preventDefault();
+          event.stopImmediatePropagation?.();
+          event.stopPropagation?.();
+          onFolder(folder);
+          return;
+        }
+      }
+      current = current.parentElement;
+    }
+  };
+  element.addEventListener("click", listener, true);
+  return () => element.removeEventListener("click", listener, true);
+}
+
 /**
  * Takes Enter for a dialog: calls `handler` before any focused control sees the key, so Enter
  * confirms instead of pressing whatever button holds focus. Returns the cleanup.

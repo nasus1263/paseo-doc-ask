@@ -74,7 +74,7 @@ import {
   refreshNotes,
   withdrawNotes,
 } from "./notes-store";
-import { useLinkedMarkdown } from "./links";
+import { useFolderLinkClicks, useLinkedMarkdown } from "./links";
 
 export type Theme = PluginFilePanelProps["theme"];
 
@@ -742,6 +742,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
       ) : view.view === "preview" ? (
         <PreviewView
           documentPath={file.path}
+          linkBases={imageBases}
           body={previewBody}
           marks={prepared.marks}
           theme={theme}
@@ -838,6 +839,8 @@ function readingLayout(compact: boolean) {
 interface PreviewProps {
   /** The document, for keeping its 임시 각주. */
   documentPath: string;
+  /** Folders a relative link is tried against: the document's, then the workspace's. */
+  linkBases: string[];
   body: string;
   marks: Mark[];
   theme: Theme;
@@ -865,6 +868,7 @@ interface PreviewProps {
  */
 function PreviewView({
   documentPath,
+  linkBases,
   body,
   marks,
   theme,
@@ -885,6 +889,7 @@ function PreviewView({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const tempTarget = useMemo(() => ({ file: `doc:${documentPath}`, scope: "" }), [documentPath]);
   const { draft, close, focused, typed, attached, open } = useSelectionDraft(content, tempTarget);
+  useFolderLinkClicks(content, body, linkBases, linkBases.at(-1) ?? "");
   const decorations = useRef<ReturnType<typeof decoratePreview> | null>(null);
   const onHoverRef = useRef(onHover);
   onHoverRef.current = onHover;

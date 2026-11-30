@@ -10,7 +10,7 @@ declare module "node:fs/promises" {
   export function writeFile(path: string, data: string, encoding: "utf8"): Promise<void>;
   export function writeFile(path: string, data: Uint8Array): Promise<void>;
   export function readdir(path: string, options: { withFileTypes: true }): Promise<DirEntry[]>;
-  export function stat(path: string): Promise<{ isFile(): boolean; size: number; mtimeMs: number }>;
+  export function stat(path: string): Promise<{ isFile(): boolean; isDirectory(): boolean; size: number; mtimeMs: number }>;
   export function mkdir(path: string, options: { recursive: true }): Promise<string | undefined>;
 }
 
@@ -29,5 +29,13 @@ declare module "node:crypto" {
   export function createHash(algorithm: "sha256"): { update(data: Uint8Array): { digest(encoding: "hex"): string } };
 }
 
-declare const process: { env: Record<string, string | undefined> };
+declare module "node:child_process" {
+  export function spawn(
+    command: string,
+    args: string[],
+    options: { detached: boolean; stdio: "ignore" },
+  ): { on(event: "error", listener: (error: unknown) => void): void; unref(): void };
+}
+
+declare const process: { env: Record<string, string | undefined>; platform: string };
 declare const Buffer: { from(data: string, encoding: "base64"): Uint8Array };

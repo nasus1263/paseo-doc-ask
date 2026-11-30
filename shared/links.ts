@@ -73,6 +73,69 @@ export function extractLinkTokens(text: string): LinkToken[] {
   return tokens;
 }
 
+/** A link or path-like code span that may name a folder: its text as shown, and the path. */
+export interface FolderLink {
+  label: string;
+  path: string;
+}
+
+/** Folders a reveal is asked for: the first existing folder for each path, or null. */
+export const findFoldersRpc = defineRpc({
+  name: "doc-ask.find-folders",
+  input: z.object({
+    bases: z.array(z.string()),
+    root: z.string(),
+    paths: z.array(z.string()).max(500),
+  }),
+  output: z.object({ results: z.array(z.string().nullable()) }),
+});
+
+/** Opens a folder in the system file manager on the daemon's machine. */
+export const revealFolderRpc = defineRpc({
+  name: "doc-ask.reveal-folder",
+  input: z.object({ path: z.string() }),
+  output: z.object({ opened: z.boolean() }),
+});
+
+/**
+ * Links and code spans outside fenced code blocks whose targets read as folders, not files or
+ * URLs. Whether each is a folder is up to the daemon.
+ */
+export function extractFolderLinks(text: string): FolderLink[] {
+  const fences = fencedRanges(text);
+  const links: FolderLink[] = [];
+  for (const match of text.matchAll(TOKEN)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (fences.some(([from, to]) => start < to && end > from)) continue;
+    if (match[3] !== undefined) {
+      if (match[1]) continue; // image
+      const path = folderTarget(safeDecode(unwrapHref(match[3])));
+      if (path) links.push({ label: match[2] ?? "", path });
+    } else {
+      const content = (match[5] ?? "").trim();
+      if (!/[\\/]/.test(content) || /[\s(){}=;,$*"<>|]/.test(content)) continue;
+      const path = folderTarget(content);
+      if (path) links.push({ label: content, path });
+    }
+  }
+  return links;
+}
+
+/** `raw` as a folder path with forward slashes, or null when it is a URL, an anchor, or a file. */
+function folderTarget(raw: string): string | null {
+  const value = raw.trim();
+  if (!value || value.startsWith("#") || value.includes("?")) return null;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value) && !/^[A-Za-z]:([\\/]|$)/.test(value)) return null;
+  const slashed = value.replace(/\\/g, "/");
+  const explicit = slashed.endsWith("/");
+  const path = slashed.replace(/\/+$/, "");
+  if (!path) return null;
+  const name = path.split("/").at(-1) ?? "";
+  if (!explicit && /.\.[A-Za-z0-9_-]{1,12}$/.test(name)) return null;
+  return path;
+}
+
 /** Each distinct path the tokens name, in first-seen order. */
 export function distinctPaths(tokens: LinkToken[]): string[] {
   return [...new Set(tokens.map((token) => token.target.path))];
