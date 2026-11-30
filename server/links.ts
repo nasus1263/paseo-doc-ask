@@ -2,6 +2,7 @@ import { readdir, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import type { RpcInput } from "@getpaseo/plugin";
 import type { Resolution, resolveLinksRpc } from "../shared/links";
+import { expandHome } from "./folders";
 
 /** Directories the file-name search never enters: dependencies, VCS data, and caches. */
 const SKIPPED_DIRECTORIES = new Set([
@@ -34,7 +35,7 @@ export async function resolveLinks({ bases, root, paths }: RpcInput<typeof resol
 }
 
 async function resolveOne(written: string, bases: string[], root: string): Promise<Resolution> {
-  const path = written.replace(/\\/g, "/");
+  const path = expandHome(written).replace(/\\/g, "/");
   // 1. As written: absolute, or relative to each base in order.
   const direct = isAbsolute(path) ? [path] : bases.map((base) => join(base, path));
   for (const candidate of direct) {

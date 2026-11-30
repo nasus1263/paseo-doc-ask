@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { RpcInput } from "@getpaseo/plugin";
 import { type findFoldersRpc, type openInSystemRpc, SYSTEM_OPENED_FILE } from "../shared/links";
@@ -7,7 +8,8 @@ import { type findFoldersRpc, type openInSystemRpc, SYSTEM_OPENED_FILE } from ".
 /** For each path, the first folder it names: as written, from each base, then under the root. */
 export async function findFolders({ bases, root, paths }: RpcInput<typeof findFoldersRpc>) {
   const results: Array<string | null> = [];
-  for (const path of paths) {
+  for (const written of paths) {
+    const path = expandHome(written);
     const candidates = isAbsolute(path) ? [path] : [...bases, root].map((base) => join(base, path));
     let found: string | null = null;
     for (const candidate of candidates) {
@@ -39,6 +41,11 @@ export async function openInSystem({ path }: RpcInput<typeof openInSystemRpc>) {
   child.on("error", () => {});
   child.unref();
   return { opened: true };
+}
+
+/** `path` with a leading `~` turned into the home folder. */
+export function expandHome(path: string): string {
+  return path === "~" || /^~[\\/]/.test(path) ? join(homedir(), path.slice(1)) : path;
 }
 
 async function isFile(path: string): Promise<boolean> {

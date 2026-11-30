@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, relative } from "node:path";
 import { test } from "node:test";
 import { extractFolderLinks } from "../shared/links.ts";
 import { findFolders, openInSystem } from "../server/folders.ts";
@@ -46,4 +46,13 @@ test("only folders and HTML files open with the system; relative paths never do"
   assert.deepEqual(await openInSystem({ path: `${root}/notes.md` }), { opened: false });
   assert.deepEqual(await openInSystem({ path: `${root}/missing.html` }), { opened: false });
   assert.deepEqual(await openInSystem({ path: "page.html" }), { opened: false });
+});
+
+test("a path starting with ~ is looked up under the home folder", async () => {
+  const root = slash(mkdtempSync(join(homedir(), ".doc-ask-home-")));
+  mkdirSync(join(root, "sub"), { recursive: true });
+  const written = `~/${slash(relative(homedir(), root))}/sub`;
+  const { results } = await findFolders({ bases: ["C:/elsewhere"], root: "C:/elsewhere", paths: [written] });
+  rmSync(root, { recursive: true, force: true });
+  assert.deepEqual(results, [`${root}/sub`]);
 });
