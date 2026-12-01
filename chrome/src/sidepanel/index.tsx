@@ -423,7 +423,7 @@ function NoteView({ note, send, asking = [] }: { note: Footnote; send: Send; ask
   const { kind, subject } = noteTitle(note);
   const [confirming, setConfirming] = useState(false);
   const [question, setQuestion] = useState("");
-  const [picked, setPicked] = useState<{ text: string; top: number } | null>(null);
+  const [picked, setPicked] = useState<{ text: string; top: number; range: Range } | null>(null);
   const container = useRef<HTMLDivElement>(null);
   // Passages asked about show highlighted from the moment they are asked, until the answer is in.
   const askingKey = asking.map((entry) => entry.text).join("\n\u0000");
@@ -438,6 +438,12 @@ function NoteView({ note, send, asking = [] }: { note: Footnote; send: Send; ask
     setConfirming(false);
     setPicked(null);
   }, [note.label]);
+  // The 내용 입력 box takes focus, which clears the selection; the passage stays painted instead.
+  useEffect(() => {
+    if (!picked) return;
+    CSS.highlights.set(PICKED, new Highlight(picked.range));
+    return () => void CSS.highlights.delete(PICKED);
+  }, [picked]);
 
   const ask = (selected: string, mode: AskMode, text?: string, whole = false, images: PastedImage[] = []) =>
     send({
@@ -455,9 +461,10 @@ function NoteView({ note, send, asking = [] }: { note: Footnote; send: Send; ask
       const selection = getSelection();
       const text = selection?.toString().trim() ?? "";
       if (!selection || !text || !container.current?.contains(selection.anchorNode)) return;
-      const rect = selection.getRangeAt(0).getBoundingClientRect();
+      const range = selection.getRangeAt(0).cloneRange();
+      const rect = range.getBoundingClientRect();
       const box = container.current.getBoundingClientRect();
-      setPicked({ text, top: rect.bottom - box.top + container.current.scrollTop + 6 });
+      setPicked({ text, top: rect.bottom - box.top + container.current.scrollTop + 6, range });
     }, 0);
   };
 
@@ -573,6 +580,8 @@ function ClampedTitle({ text, className }: { text: string; className: string }) 
 
 /** The highlight of passages asked about whose answers are being written (sidepanel.css). */
 const ASKING = "doc-ask-asking";
+/** The highlight of the passage the open 내용 입력 box is about (sidepanel.css). */
+const PICKED = "doc-ask-picked";
 
 /**
  * The first place `text` shows in the rendered footnote under `root`, ignoring whitespace (a
