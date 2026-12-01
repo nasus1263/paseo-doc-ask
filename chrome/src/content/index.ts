@@ -3,6 +3,7 @@ import { anchorRange, type Footnote, splitFollowUps, splitTitle } from "../../..
 import type { Asking, ContentEvent, ContentRequest, PageSelection } from "../messages";
 import { Overlay } from "./overlay";
 import { documentFor, elementsOf, offsetAt, type PageText, rangeAt, readPageText } from "./page-text";
+import { Translator } from "./translate";
 
 /**
  * Selecting text on a web page opens the 내용 입력 box; answers come back as footnotes painted on
@@ -52,6 +53,7 @@ function pageUrl(href: string): string {
 
 const overlay = new Overlay();
 let url = pageUrl(location.href);
+const translator = new Translator(overlay, () => url);
 let notes: Footnote[] = [];
 /** Passages of this page whose answers are being written. */
 let asking: Asking[] = [];
@@ -185,7 +187,15 @@ function showBox({ selection, range }: { selection: PageSelection; range: Range 
       return rects.length > 0 ? rects[rects.length - 1] : null;
     },
     selectedText: selection.selected,
-    ...(edit ? { edit: { text: commentOf(edit), excluded: edit.meta.excluded ?? false } } : {}),
+    ...(edit
+      ? { edit: { text: commentOf(edit), excluded: edit.meta.excluded ?? false } }
+      : {
+          onTranslate: () => {
+            overlay.closeBox();
+            getSelection()?.removeAllRanges();
+            translator.translate(range, "button");
+          },
+        }),
     onClose: () => {
       pending = null;
       CSS.highlights.delete(PENDING);
@@ -248,8 +258,8 @@ document.addEventListener(
       overlay.closeBox();
       return;
     }
-    // The selection settles after mouseup.
-    setTimeout(openBox, 0);
+    // The selection settles after mouseup. In 번역모드 a drag is explained at once instead.
+    setTimeout(() => (translator.modeOn ? translator.fromSelection() : openBox()), 0);
   },
   true,
 );
@@ -405,6 +415,7 @@ chrome.runtime.onMessage.addListener((event: ContentEvent) => {
     asking = [];
     setNotes([]);
     void load();
+    void translator.load();
   }
 });
 

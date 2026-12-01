@@ -4,6 +4,7 @@ import { pageUrl, webWorkspaceRpc } from "../../../shared/web";
 import { AUTO, type ContentEvent, type ContentRequest, type PanelRequest, type PanelState, type Workspace } from "../messages";
 import { Daemon, message as describe } from "./daemon";
 import { Pages } from "./pages";
+import { handleTranslate, isTranslateRequest, type TranslateRequest } from "../translate/background";
 import { chooseWorkspace, type UrlRule } from "./resolve";
 
 /**
@@ -290,8 +291,9 @@ function openPanel(tabId: number | undefined): void {
   chrome.sidePanel.open({ tabId }).catch((cause: unknown) => console.warn("[doc-ask] Could not open the side panel", cause));
 }
 
-chrome.runtime.onMessage.addListener((request: ContentRequest, sender, respond) => {
+chrome.runtime.onMessage.addListener((request: ContentRequest | TranslateRequest, sender, respond) => {
   const tabId = sender.tab?.id;
+  if (isTranslateRequest(request)) return handleTranslate(request, tabId, respond);
   switch (request.type) {
     case "page.open": {
       const page = pages.get(request.url);

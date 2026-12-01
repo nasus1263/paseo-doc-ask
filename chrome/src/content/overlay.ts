@@ -22,6 +22,9 @@ const ICONS = {
   comment: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   remove: '<path d="M18 6 6 18M6 6l12 12"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  redo: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',
+  translate: '<path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/>',
 };
 
 /** How long the delete button in a tooltip waits for its second press. */
@@ -59,7 +62,34 @@ button.danger { color: #cf222e; }
   background: rgba(0,0,0,.6); color: #fff; }
 .thumb button:hover { background: rgba(0,0,0,.8); color: #fff; }
 .thumb svg { width: 12px; height: 12px; }
+.trbtn { position: fixed; z-index: 2147483647; width: 24px; height: 24px; background: #fff; border: 1px solid #d0d7de;
+  border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.15); color: #2f6fe0; }
+.trbtn svg { width: 15px; height: 15px; }
+.card { position: fixed; z-index: 2147483647; width: 360px; max-height: 60vh; overflow: auto; box-sizing: border-box; padding: 8px 10px;
+  font: 13px/1.5 system-ui, sans-serif; color: #1f2328; background: #fff; border: 1px solid #d0d7de; border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.card .head { display: flex; align-items: flex-start; gap: 2px; margin: -4px -6px 4px 0; }
+.card .excerpt { flex: 1; padding: 4px 0; color: #57606a; overflow-wrap: anywhere; }
+.card ruby rt { font-size: .65em; color: #8c959f; }
+.card .meaning { font-weight: 600; white-space: pre-wrap; }
+.card .ctx { color: #57606a; white-space: pre-wrap; margin-top: 2px; }
+.card .lang { color: #8c959f; font-size: 11px; font-weight: 400; margin-left: 4px; }
+.card .form, .card .hanja { font-size: 12px; color: #57606a; margin-top: 2px; }
+.card details { margin-top: 6px; border-top: 1px solid #d0d7de; padding-top: 4px; }
+.card summary { cursor: pointer; color: #4c8bf5; font-size: 12px; }
+.card .word { margin-top: 4px; }
+.card .word b { font-weight: 600; }
+.card .error { color: #cf222e; white-space: pre-wrap; }
+.card .spin { width: 14px; height: 14px; border: 2px solid #d0d7de; border-top-color: #2f6fe0; border-radius: 50%;
+  display: inline-block; vertical-align: -2px; margin-right: 6px; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.mode { position: fixed; right: 12px; bottom: 12px; z-index: 2147483647; padding: 2px 8px; border-radius: 10px;
+  font: 600 12px/1.6 system-ui, sans-serif; color: #fff; background: #2f6fe0; opacity: .85; pointer-events: none; }
 @media (prefers-color-scheme: dark) {
+  .trbtn { background: #1f2329; border-color: #3d444d; color: #7aa7ff; }
+  .card { background: #1f2329; color: #e6edf3; border-color: #3d444d; }
+  .card .excerpt, .card .ctx, .card .form, .card .hanja { color: #9198a1; }
+  .card details { border-color: #3d444d; }
   .box, .tip { background: #1f2329; color: #e6edf3; border-color: #3d444d; }
   textarea { background: #0d1117; border-color: #3d444d; }
   button { color: #9198a1; } button:hover { background: #2d333b; color: #e6edf3; }
@@ -78,6 +108,8 @@ interface BoxOptions {
   onClose: () => void;
   /** Editing an existing 지시: its words and whether it is held back, to start with. */
   edit?: { text: string; excluded: boolean };
+  /** The 번역 button just right of the selection's end, which asks the local LLM instead. */
+  onTranslate?: () => void;
 }
 
 export class Overlay {
@@ -86,6 +118,10 @@ export class Overlay {
   private box: HTMLDivElement | null = null;
   private tip: HTMLDivElement | null = null;
   private boxOptions: BoxOptions | null = null;
+  private trButton: HTMLButtonElement | null = null;
+  private card: HTMLDivElement | null = null;
+  private cardAnchor: DOMRect | null = null;
+  private modeBadge: HTMLDivElement | null = null;
 
   constructor() {
     this.host = document.createElement("div");
@@ -120,6 +156,18 @@ export class Overlay {
       </div><div class="grip" title="크기 조절"></div>`;
     this.root.append(box);
     this.box = box;
+    if (options.onTranslate) {
+      const onTranslate = options.onTranslate;
+      const translate = document.createElement("button");
+      translate.type = "button";
+      translate.className = "trbtn";
+      translate.title = "번역 (로컬 LLM 풀이)";
+      translate.innerHTML = `<svg viewBox="0 0 24 24">${ICONS.translate}</svg>`;
+      translate.addEventListener("mousedown", (event) => event.preventDefault());
+      translate.addEventListener("click", () => onTranslate());
+      this.root.append(translate);
+      this.trButton = translate;
+    }
     const input = box.querySelector("textarea") as HTMLTextAreaElement;
     attachTextareaKeys(input);
     const status = box.querySelector(".status") as HTMLSpanElement;
@@ -283,15 +331,22 @@ export class Overlay {
     if (!this.box) return;
     this.box.remove();
     this.box = null;
+    this.trButton?.remove();
+    this.trButton = null;
     const options = this.boxOptions;
     this.boxOptions = null;
     if (notify) options?.onClose();
   }
 
   private place(): void {
+    this.placeCard();
     if (!this.box || !this.boxOptions) return;
     const rect = this.boxOptions.anchor();
     if (!rect) return;
+    if (this.trButton) {
+      this.trButton.style.left = `${Math.min(rect.right + 4, window.innerWidth - 32)}px`;
+      this.trButton.style.top = `${rect.top + rect.height / 2 - 12}px`;
+    }
     const { width, height } = this.box.getBoundingClientRect();
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
     const below = rect.bottom + 6;
@@ -371,6 +426,68 @@ export class Overlay {
     tip.style.top = `${top}px`;
   }
 
+  /**
+   * The 풀이 card, next to `rect`; `content` is built by its owner. Replaces any card shown.
+   * `anchor` keeps it beside its passage while the page scrolls.
+   */
+  showCard(rect: DOMRect, content: HTMLElement, anchor?: () => DOMRect | null): void {
+    this.hideCard();
+    const card = document.createElement("div");
+    card.className = "card";
+    card.append(content);
+    this.root.append(card);
+    this.card = card;
+    this.cardAnchor = rect;
+    this.cardAnchorOf = anchor ?? null;
+    this.placeCard();
+  }
+
+  private cardAnchorOf: (() => DOMRect | null) | null = null;
+
+  /** Puts the card above its passage, or below when there is no room. */
+  placeCard(): void {
+    if (!this.card) return;
+    const rect = this.cardAnchorOf?.() ?? this.cardAnchor;
+    if (!rect) return;
+    this.cardAnchor = rect;
+    const { width, height } = this.card.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const below = rect.bottom + 6;
+    const top = below + height <= window.innerHeight - 8 ? below : Math.max(8, rect.top - height - 6);
+    this.card.style.left = `${left}px`;
+    this.card.style.top = `${top}px`;
+  }
+
+  hideCard(): void {
+    this.card?.remove();
+    this.card = null;
+    this.cardAnchorOf = null;
+  }
+
+  get cardOpen(): boolean {
+    return this.card !== null;
+  }
+
+  overCard(x: number, y: number): boolean {
+    if (!this.card) return false;
+    const rect = this.card.getBoundingClientRect();
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  }
+
+  /** The corner mark of 번역모드. */
+  setMode(on: boolean): void {
+    if (on && !this.modeBadge) {
+      const badge = document.createElement("div");
+      badge.className = "mode";
+      badge.textContent = "訳 번역모드";
+      this.root.append(badge);
+      this.modeBadge = badge;
+    } else if (!on && this.modeBadge) {
+      this.modeBadge.remove();
+      this.modeBadge = null;
+    }
+  }
+
   hideTip(): void {
     this.tip?.remove();
     this.tip = null;
@@ -383,6 +500,9 @@ export class Overlay {
     return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
   }
 }
+
+/** An icon button's HTML, for UI built outside this class (the 풀이 card). */
+export const iconButton = (kind: keyof typeof ICONS, title: string): string => button(kind, title);
 
 function button(kind: keyof typeof ICONS, title: string): string {
   return `<button type="button" data-kind="${kind}" title="${title}"><svg viewBox="0 0 24 24">${ICONS[kind]}</svg></button>`;

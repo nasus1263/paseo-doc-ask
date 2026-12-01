@@ -6,6 +6,8 @@ import { AUTO, type AskMode, type Asking, type PanelRequest, type PanelState, ty
 import { type Attached, pastedFiles, readPasted } from "../pasted-images";
 import { attachTextareaKeys, textareaKeysRef } from "../textarea-keys";
 import { Markdown } from "./markdown";
+import { listModels, loadLlmSettings, originPattern, saveLlmSettings } from "../translate/llm";
+import { DEFAULT_LLM, type LlmSettings } from "../translate/logic";
 
 /**
  * The side panel: the 주석 panel of the plugin for the active tab's page. The background owns
@@ -134,6 +136,24 @@ function Settings({ state, send, onDone }: { state: PanelState; send: Send; onDo
   const [password, setPassword] = useState("");
   const [stored, setStored] = useState({ url: "", password: "" });
   const [rules, setRules] = useState<UrlRule[]>(state.rules);
+  const [llm, setLlm] = useState<LlmSettings>(DEFAULT_LLM);
+  const [llmTest, setLlmTest] = useState("");
+  useEffect(() => void loadLlmSettings().then(setLlm), []);
+  const setLlmField = (change: Partial<LlmSettings>) => setLlm((current) => ({ ...current, ...change }));
+  /** Asks for the LLM server's origin; must run first in a click, while it is a user gesture. */
+  const grantLlm = (): Promise<boolean> => {
+    const origin = originPattern(llm.baseUrl);
+    return origin ? chrome.permissions.request({ origins: [origin] }).catch(() => false) : Promise.resolve(false);
+  };
+  const testLlm = () => {
+    setLlmTest("확인 중…");
+    void grantLlm()
+      .then(() => listModels(llm))
+      .then(
+        (models) => setLlmTest(models.length ? `연결됨: ${models.join(", ")}` : "연결됐지만 모델이 없습니다."),
+        (cause: unknown) => setLlmTest(`실패: ${cause instanceof Error ? cause.message : String(cause)}`),
+      );
+  };
   useEffect(() => {
     void chrome.storage.local.get(["daemonUrl", "password"]).then((values) => {
       const saved = { url: (values.daemonUrl as string | undefined) ?? "", password: (values.password as string | undefined) ?? "" };
@@ -157,6 +177,8 @@ function Settings({ state, send, onDone }: { state: PanelState; send: Send; onDo
       className="dialog settings"
       onSubmit={(event) => {
         event.preventDefault();
+        void grantLlm();
+        void saveLlmSettings(llm);
         send({ type: "rules.save", rules });
         // Reconnect only when the connection changed.
         if (url !== stored.url || password !== stored.password) send({ type: "settings.save", url, password });
@@ -211,6 +233,33 @@ function Settings({ state, send, onDone }: { state: PanelState; send: Send; onDo
         </div>
         <div className="hint">규칙에 없는 file:// 페이지는 그 경로를 담은 워크스페이스로, 나머지는 웹 기본 워크스페이스(doc-ask-web)로 갑니다.</div>
       </div>
+      <div className="dialog-sub">번역 (로컬 LLM, OpenAI 호환)</div>
+      <label>
+        Base URL
+        <input value={llm.baseUrl} onChange={(event) => setLlmField({ baseUrl: event.target.value })} placeholder={DEFAULT_LLM.baseUrl} />
+      </label>
+      <label>
+        모델
+        <input value={llm.model} onChange={(event) => setLlmField({ model: event.target.value })} placeholder="비우면 서버의 첫 모델" />
+      </label>
+      <label>
+        API 키
+        <input type="password" value={llm.apiKey} onChange={(event) => setLlmField({ apiKey: event.target.value })} placeholder="없으면 비워 둠" />
+      </label>
+      <label>
+        대상 언어
+        <input value={llm.targetLang} onChange={(event) => setLlmField({ targetLang: event.target.value })} placeholder={DEFAULT_LLM.targetLang} />
+      </label>
+      <div className="row">
+        <button type="button" onClick={testLlm}>
+          연결 테스트
+        </button>
+        <button type="button" onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("history.html") })}>
+          번역 이력
+        </button>
+      </div>
+      {llmTest && <div className="hint">{llmTest}</div>}
+      <div className="hint">드래그 팝업의 번역 버튼, 또는 Alt+CapsLock(탭별 번역모드)으로 풀이합니다.</div>
       <div className="row">
         <span className="spacer" />
         <button type="button" onClick={onDone}>

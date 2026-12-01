@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>번역 이력</title>
+    <style>
+      :root { color-scheme: light dark; --muted: #57606a; --border: #d0d7de; --accent: #2f6fe0; }
+      @media (prefers-color-scheme: dark) { :root { --muted: #9198a1; --border: #3d444d; --accent: #7aa7ff; } }
+      body { font: 14px/1.5 system-ui, sans-serif; max-width: 880px; margin: 24px auto; padding: 0 16px; }
+      header { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
+      header h1 { font-size: 18px; margin: 0; flex: 1; }
+      input[type="search"] { flex: 2; padding: 4px 8px; font: inherit; }
+      button { font: inherit; padding: 3px 10px; cursor: pointer; }
+      .page { margin-top: 20px; }
+      .page h2 { font-size: 15px; margin: 0 0 4px; }
+      .page h2 a { color: var(--accent); text-decoration: none; }
+      .page .url { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+      .item { border-top: 1px solid var(--border); padding: 6px 0; display: flex; gap: 8px; }
+      .item .text { flex: 1; }
+      .item button { align-self: flex-start; }
+      .item .selected { color: var(--muted); }
+      .item .meaning { font-weight: 600; }
+      .item .meta { color: var(--muted); font-size: 12px; }
+      .empty { color: var(--muted); margin-top: 40px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>번역 이력</h1>
+      <input type="search" id="search" placeholder="검색 (원문 · 풀이)" />
+      <button id="export">내보내기</button>
+      <button id="import">가져오기</button>
+      <input type="file" id="file" accept="application/json" hidden />
+    </header>
+    <main id="list"></main>
+    <script type="module" src="history.js"></script>
+  </body>
+</html>

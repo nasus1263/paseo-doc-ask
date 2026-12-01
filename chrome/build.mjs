@@ -9,6 +9,7 @@ const builds = [
   { ...common, entryPoints: { background: "src/background/index.ts" }, outdir: "dist", format: "esm" },
   { ...common, entryPoints: { content: "src/content/index.ts" }, outdir: "dist", format: "iife" },
   { ...common, entryPoints: { sandbox: "src/sandbox.ts" }, outdir: "dist", format: "iife" },
+  { ...common, entryPoints: { history: "src/history.ts" }, outdir: "dist", format: "esm" },
   {
     ...common,
     entryPoints: { sidepanel: "src/sidepanel/index.tsx" },

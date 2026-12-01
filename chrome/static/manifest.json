@@ -6,6 +6,7 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtCGLlWU8v1dgeJShvUmKUHbk3H2MCThhg8Orf5cSorNIH68DzAFUaU2zcYaUWlsQ04Udhxp4s2w1f8SYYy4fECaqJzVCoiBOTfDWuZQjS2N4eQTd1Zv4Gs2Ezp31Tp0By22tZQERPUFrHjB8+uNzYLFFOibj1VauohpcQEXoYHchdo/7KoUlmsSmCXRe+mQgm0wEl5f7ccZBfWeUNvUYi21QHDUkZocZ8aFXMPEmMNHsIghkb1ITu5Zrnb6rKICgSuFGmThCe/tU28FFIqaQRojCZIQ8YUxBpOvhI7xgWq6xakq5afbNYGQcOfhBn3xM634zCAaFl/lMG8kJfyV9kQIDAQAB",
   "minimum_chrome_version": "116",
   "permissions": ["sidePanel", "storage", "tabs"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": { "default_title": "문서 질문" },
   "side_panel": { "default_path": "sidepanel.html" },
