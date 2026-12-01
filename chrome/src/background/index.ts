@@ -176,7 +176,7 @@ function pushPanels(): void {
 }
 
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== "panel") return;
+  if (!port.name.startsWith("panel:")) return;
   panels.add(port);
   port.onDisconnect.addListener(() => panels.delete(port));
   port.onMessage.addListener((request: PanelRequest) => void handlePanel(request));
@@ -295,7 +295,6 @@ chrome.runtime.onMessage.addListener((request: ContentRequest, sender, respond) 
       void pages.get(request.selection.url).askPage(request.selection, request.mode, request.question, request.images);
       return false;
     case "comment":
-      openPanel(tabId);
       void pages
         .get(request.selection.url)
         .addComment(request.selection, request.comment, request.excluded, request.images)
@@ -342,6 +341,16 @@ chrome.tabs.onUpdated.addListener((tabId, change) => {
 });
 
 // --- start ----------------------------------------------------------------------------------
+
+// The shortcut toggles the side panel of the focused window. `open` must run before any await,
+// while the shortcut still counts as a user gesture.
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== "toggle-panel" || tab?.windowId === undefined) return;
+  const windowId = tab.windowId;
+  const open = [...panels].some((port) => port.name === `panel:${windowId}`);
+  const done = open ? chrome.sidePanel.close({ windowId }) : chrome.sidePanel.open({ windowId });
+  done.catch((cause: unknown) => console.warn("[doc-ask] Could not toggle the side panel", cause));
+});
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => undefined);
 

@@ -19,8 +19,10 @@ function usePanel(): { state: PanelState | null; send: Send } {
   const port = useRef<chrome.runtime.Port | null>(null);
   useEffect(() => {
     let closed = false;
+    let windowId: number | undefined;
     const connect = () => {
-      const next = chrome.runtime.connect({ name: "panel" });
+      // The window in the name lets the background tell whether this window's panel is open.
+      const next = chrome.runtime.connect({ name: `panel:${windowId}` });
       next.onMessage.addListener((message: PanelState) => setState(message));
       // The background worker may restart; reconnect to it.
       next.onDisconnect.addListener(() => {
@@ -28,7 +30,10 @@ function usePanel(): { state: PanelState | null; send: Send } {
       });
       port.current = next;
     };
-    connect();
+    void chrome.windows.getCurrent().then((current) => {
+      windowId = current.id;
+      if (!closed) connect();
+    });
     return () => {
       closed = true;
       port.current?.disconnect();

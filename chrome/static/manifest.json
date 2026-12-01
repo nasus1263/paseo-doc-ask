@@ -9,6 +9,12 @@
   "background": { "service_worker": "background.js", "type": "module" },
   "action": { "default_title": "문서 질문" },
   "side_panel": { "default_path": "sidepanel.html" },
+  "commands": {
+    "toggle-panel": {
+      "suggested_key": { "default": "Ctrl+Shift+Y", "mac": "Command+Shift+Y" },
+      "description": "사이드 패널 열기/닫기"
+    }
+  },
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*", "file:///*"],
