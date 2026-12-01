@@ -22,8 +22,8 @@ Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins
 
 - Open a `.md` file and pick the **문서 질문** panel.
 - Select text in Preview. An input box opens.
-  - **Ctrl+Enter**: ask (empty input = explain)
-  - **Enter**: save an instruction (지시), no AI now. It goes with your next question on the document (toggle per instruction); click its pink passage to edit it.
+  - **Enter**: ask (empty input = explain)
+  - **Ctrl+Enter**: save an instruction (지시), no AI now. It goes with your next question on the document (toggle per instruction); click its pink passage to edit it.
   - Buttons: explain, visualize, ask, instruction
   - Closing the box with text in it, without sending, keeps it as a **draft note** (blue passage; click to continue, delete with the trash button or by clearing the text). It never reaches the AI or the document.
 - Answers are saved as a highlight (`==text==[^n]`) in the document, and the footnote body goes to `<name>.comment.md` next to it.

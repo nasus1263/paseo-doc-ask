@@ -13,8 +13,8 @@ import { ASK_ACTIONS, holdHighlight, keepSelectionOnPress, type PendingPainter, 
 
 /**
  * The box that opens where a selection ends, shared by documents and agent answers: a focused
- * text field (Enter saves it as the reader's comment, even empty; Ctrl+Enter asks the typed text
- * as a question or, when empty, asks for 설명; Ctrl+C when empty copies the selection;
+ * text field (Enter asks the typed text as a question or, when empty, asks for 설명; Ctrl+Enter
+ * saves it as the reader's comment, even empty; Ctrl+C when empty copies the selection;
  * Shift+Enter breaks the line; Esc cancels) and icon buttons: 설명 and 시각화, which use the typed
  * text as the request when there is one, 질문, and saving the typed text as a comment.
  */
@@ -25,9 +25,9 @@ const LINE_HEIGHT = 20;
 const MAX_INPUT_HEIGHT = 160;
 /** Tooltips of the box's buttons, with what the typed text does and the matching key. */
 const COMPOSER_TIPS: Record<AskMode, string> = {
-  term: "설명: 선택한 부분을 쉽게 설명. 입력한 내용은 요청사항으로 쓴다 (입력이 비었을 때 Ctrl+Enter)",
+  term: "설명: 선택한 부분을 쉽게 설명. 입력한 내용은 요청사항으로 쓴다 (입력이 비었을 때 Enter)",
   visual: "시각화: 표, 다이어그램, 그림으로 설명. 입력한 내용은 요청사항으로 쓴다",
-  question: "질문: 입력한 내용을 질문으로 보낸다 (입력이 있을 때 Ctrl+Enter)",
+  question: "질문: 입력한 내용을 질문으로 보낸다 (입력이 있을 때 Enter)",
 };
 
 /** Smallest size the box can be dragged to: the buttons and the hint still fit. */
@@ -365,8 +365,7 @@ export function SelectionComposer({
     // Enter while an IME is composing (Korean, Japanese, …) only finishes the character.
     if (key === "Enter" && !shiftKey && !isComposing && keyCode !== 229) {
       event.preventDefault();
-      // Without a comment action there is nothing for plain Enter to save, so it asks too.
-      if (!mod && onComment) void save();
+      if (mod && onComment) void save();
       else if (text.trim()) ask("question");
       else ask("term");
     } else if (mod && key.toLowerCase() === "c" && !text) {
@@ -526,7 +525,7 @@ export function SelectionComposer({
         {onComment ? (
           <IconButton
             icon="PenLine"
-            label={`${commentLabel}: 입력한 내용을 이 구절에 남긴다. 비어 있으면 구절만 남긴다. AI에게 묻지 않는다 (Enter)`}
+            label={`${commentLabel}: 입력한 내용을 이 구절에 남긴다. 비어 있으면 구절만 남긴다. AI에게 묻지 않는다 (Ctrl+Enter)`}
             theme={theme}
             align="left"
             filled
@@ -543,7 +542,7 @@ export function SelectionComposer({
           />
         ) : null}
         <Text style={styles.hint} numberOfLines={1}>
-          {saving ? "저장 중…" : attachments.uploading ? "이미지 올리는 중…" : onComment ? `Enter ${commentLabel}${draft.editLabel ? " 저장" : ""} · Ctrl+Enter 질문(비면 설명) · Shift+Enter 줄바꿈 · Esc 취소` : "Enter 질문(비면 설명) · Shift+Enter 줄바꿈 · Esc 취소"}
+          {saving ? "저장 중…" : attachments.uploading ? "이미지 올리는 중…" : `Enter 질문(비면 설명)${onComment ? ` · Ctrl+Enter ${commentLabel}${draft.editLabel ? " 저장" : ""}` : ""} · Shift+Enter 줄바꿈 · Esc 취소`}
         </Text>
       </View>
       <View accessibilityLabel="크기 조절" style={styles.gripArea} {...grip}>
