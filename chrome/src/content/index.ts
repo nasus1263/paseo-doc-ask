@@ -359,8 +359,10 @@ document.addEventListener(
       if (hit) {
         clearTimeout(hideTimer);
         if (hit.note !== shown) showTip(hit.note, hit.rect);
-      } else if (shown && !overlay.overTip(x, y)) {
+      } else if (shown) {
+        // Crossing the gap to the tooltip starts the timer; reaching the tooltip stops it.
         clearTimeout(hideTimer);
+        if (overlay.overTip(x, y)) return;
         hideTimer = setTimeout(() => {
           shown = null;
           overlay.hideTip();

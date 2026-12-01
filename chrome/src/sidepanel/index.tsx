@@ -611,6 +611,18 @@ function PickedBox({
   useEffect(() => (input.current ? attachTextareaKeys(input.current) : undefined), []);
   const pasted = usePastedImages();
   const typed = value.trim() !== "" || pasted.attached.length > 0;
+  // A press outside the box closes it, as on the page.
+  const box = useRef<HTMLDivElement>(null);
+  const closeOutside = useRef<(target: Node) => void>(() => undefined);
+  closeOutside.current = (target) => {
+    if (box.current?.contains(target)) return;
+    if (!typed || confirm("입력한 내용을 버리고 닫을까요?")) onClose();
+  };
+  useEffect(() => {
+    const onDown = (event: MouseEvent) => closeOutside.current(event.target as Node);
+    document.addEventListener("mousedown", onDown, true);
+    return () => document.removeEventListener("mousedown", onDown, true);
+  }, []);
   const submit = (mode: AskMode) => {
     if (pasted.reading) return;
     const question = value.trim();
@@ -621,7 +633,7 @@ function PickedBox({
     onAsk(mode, question || undefined, pasted.attached.map((entry) => entry.image));
   };
   return (
-    <div className="picked" style={{ top }} onMouseUp={(event) => event.stopPropagation()}>
+    <div className="picked" ref={box} style={{ top }} onMouseUp={(event) => event.stopPropagation()}>
       <div className="picked-text">{text.length > 80 ? `${text.slice(0, 80)}…` : text}</div>
       <textarea
         ref={input}
@@ -647,14 +659,6 @@ function PickedBox({
         <IconButton title="설명" onClick={() => submit("term")} icon={ICON.term} />
         <IconButton title="시각화" onClick={() => submit("visual")} icon={ICON.visual} />
         <IconButton title="질문" onClick={() => submit("question")} icon={ICON.question} />
-        <span className="spacer" />
-        <IconButton
-          title="닫기"
-          onClick={() => {
-            if (!typed || confirm("입력한 내용을 버리고 닫을까요?")) onClose();
-          }}
-          icon={ICON.close}
-        />
       </div>
     </div>
   );
