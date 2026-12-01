@@ -1054,6 +1054,25 @@ export function watchSelection(
   };
 }
 
+interface DomTextField {
+  value: string;
+  scrollHeight: number;
+  setSelectionRange(start: number, end: number): void;
+}
+
+/**
+ * On the web: puts the caret of text field `node` after its text, and returns how many lines of
+ * `lineHeight` its text takes at its width, padding of `padding` (top and bottom together)
+ * aside. Off the web, or without a field, 0 lines.
+ */
+export function caretToEnd(node: unknown, lineHeight: number, padding: number): number {
+  if (Platform.OS !== "web" || !node) return 0;
+  const field = node as DomTextField;
+  if (typeof field.setSelectionRange !== "function") return 0;
+  field.setSelectionRange(field.value.length, field.value.length);
+  return field.value ? Math.round((field.scrollHeight - padding) / lineHeight) : 0;
+}
+
 /**
  * Stops presses on `node` from clearing the page selection. Presses in a text field inside go
  * through, so a click still places its caret. Returns the cleanup.

@@ -9,7 +9,7 @@ import { textareaKeys } from "./textarea-keys";
 import type { Theme } from "./doc-ask-panel";
 import { newTempNoteId, useTempNotes } from "./temp-notes";
 import { trackPending, usePendingPassages } from "./pending-passages";
-import { ASK_ACTIONS, holdHighlight, keepSelectionOnPress, type PendingPainter, paintPending, paintTempNotes, type TempPainter, watchSelection } from "./web";
+import { ASK_ACTIONS, caretToEnd, holdHighlight, keepSelectionOnPress, type PendingPainter, paintPending, paintTempNotes, type TempPainter, watchSelection } from "./web";
 
 /**
  * The box that opens where a selection ends, shared by documents and agent answers: a focused
@@ -23,6 +23,8 @@ import { ASK_ACTIONS, holdHighlight, keepSelectionOnPress, type PendingPainter, 
 const BAR_WIDTH = 480;
 const LINE_HEIGHT = 20;
 const MAX_INPUT_HEIGHT = 160;
+/** Top and bottom padding of the text field. */
+const INPUT_PADDING = 6;
 /** Tooltips of the box's buttons, with what the typed text does and the matching key. */
 const COMPOSER_TIPS: Record<AskMode, string> = {
   term: "설명: 선택한 부분을 쉽게 설명. 입력한 내용은 요청사항으로 쓴다 (입력이 비었을 때 Enter)",
@@ -299,6 +301,17 @@ export function SelectionComposer({
     typed.current = next;
     setText(next);
   };
+  // Text the box opens with (an instruction being edited, a 임시 각주) gets the caret after it,
+  // and two lines of height when it takes two or more.
+  const [startLines, setStartLines] = useState(1);
+  useEffect(() => {
+    setStartLines(1);
+    if (!draft.initial) return;
+    const frame = requestAnimationFrame(() =>
+      setStartLines(caretToEnd(input.current, LINE_HEIGHT, INPUT_PADDING * 2) >= 2 ? 2 : 1),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [draft.id, draft.initial]);
   const attachments = useImageAttachments(draft.images, draft.id, (ids) => {
     attached.current = ids;
   });
@@ -436,7 +449,7 @@ export function SelectionComposer({
         borderColor: theme.colors.border,
         borderRadius: 6,
         paddingHorizontal: 8,
-        paddingVertical: 6,
+        paddingVertical: INPUT_PADDING,
         lineHeight: LINE_HEIGHT,
         textAlignVertical: "top" as const,
       },
@@ -458,7 +471,7 @@ export function SelectionComposer({
     [theme],
   );
 
-  const inputHeight = Math.min(MAX_INPUT_HEIGHT, text.split("\n").length * LINE_HEIGHT + 14);
+  const inputHeight = Math.min(MAX_INPUT_HEIGHT, Math.max(text.split("\n").length, startLines) * LINE_HEIGHT + 14);
   return (
     <View
       ref={bar}
