@@ -45,6 +45,49 @@ export function splitVisuals(text: string): Segment[] {
   return segments;
 }
 
+/** Where a visual frame loads Mermaid from. */
+const MERMAID_MODULE = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+
+const MERMAID_BLOCK = /^( {0,3})(`{3,}|~{3,})[ \t]*mermaid[ \t]*\n([\s\S]*?)\n {0,3}\2[ \t]*$/gim;
+
+/** The app theme colors a diagram drawn in a visual frame takes. */
+export interface DiagramColors {
+  foreground: string;
+  muted: string;
+  border: string;
+  surface: string;
+}
+
+/**
+ * `text` with each closed ```mermaid block turned into an ```html visual that Mermaid draws in
+ * the frame. Paseo's own renderer measures labels in other fonts than it draws them in, so long
+ * labels are clipped. A block still being written stays Mermaid and Paseo draws it.
+ */
+export function mermaidAsVisuals(text: string, colors: DiagramColors): string {
+  const config = {
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: "base",
+    fontFamily: 'system-ui, "Segoe UI", "Malgun Gothic", sans-serif',
+    themeVariables: {
+      primaryColor: colors.surface,
+      primaryTextColor: colors.foreground,
+      primaryBorderColor: colors.border,
+      lineColor: colors.muted,
+      textColor: colors.foreground,
+      fontSize: "13px",
+    },
+  };
+  return text.replace(MERMAID_BLOCK, (_whole, indent: string, fence: string, code: string) => {
+    const escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const html = [
+      `<pre class="mermaid" style="margin:0;background:none">${escaped}</pre>`,
+      `<script type="module">import mermaid from "${MERMAID_MODULE}";mermaid.initialize(${JSON.stringify(config)});await mermaid.run();</script>`,
+    ].join("\n");
+    return `${indent}${fence}html\n${html}\n${indent}${fence}`;
+  });
+}
+
 const IMAGE = /!\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(\s+"[^"\n]*")?\s*\)/g;
 const REMOTE = /^(https?:|data:|blob:)/i;
 

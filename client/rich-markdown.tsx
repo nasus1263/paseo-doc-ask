@@ -2,18 +2,27 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { Markdown } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Text, View } from "react-native";
-import { imageReadRpc, inlineImages, localImagePaths, splitVisuals } from "../shared/visuals";
+import { imageReadRpc, inlineImages, localImagePaths, mermaidAsVisuals, splitVisuals } from "../shared/visuals";
 import type { Theme } from "./doc-ask-panel";
 import { mountVisualFrame } from "./web";
 
 /**
- * An explanation with its visual aids: Markdown (tables, Mermaid, web images) drawn by Paseo,
- * ```svg and ```html blocks drawn in a sandboxed frame, and images on local paths read through
- * the daemon. `bases` are the folders a relative image path is tried against, in order.
+ * An explanation with its visual aids: Markdown (tables, web images) drawn by Paseo, ```svg,
+ * ```html and ```mermaid blocks drawn in a sandboxed frame, and images on local paths read
+ * through the daemon. `bases` are the folders a relative image path is tried against, in order.
  */
 export function RichMarkdown({ text, theme, bases }: { text: string; theme: Theme; bases: readonly string[] }) {
   const withImages = useLocalImages(text, bases);
-  const segments = useMemo(() => splitVisuals(withImages), [withImages]);
+  const c = theme.colors;
+  const segments = useMemo(
+    () =>
+      splitVisuals(
+        Platform.OS === "web"
+          ? mermaidAsVisuals(withImages, { foreground: c.foreground, muted: c.foregroundMuted, border: c.border, surface: c.surface1 })
+          : withImages,
+      ),
+    [withImages, c.foreground, c.foregroundMuted, c.border, c.surface1],
+  );
   return (
     <>
       {segments.map((segment, i) =>
