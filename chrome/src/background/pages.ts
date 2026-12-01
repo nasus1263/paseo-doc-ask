@@ -338,8 +338,8 @@ class PageNotes {
       report({ kind: "failed", title, status: "사이드패널에서 워크스페이스를 먼저 고르세요.", answer: null, note });
       return;
     }
-    this.set({ message: { kind: "pending", title, status: "AI에게 묻는 중…", answer: null, note } });
     const requestId = newRequestId();
+    this.set({ message: { kind: "pending", title, status: "AI에게 묻는 중…", answer: null, note, requestId } });
     let stopFollowing = () => {};
     try {
       // The answer shows while it is written, as long as this request owns the panel.

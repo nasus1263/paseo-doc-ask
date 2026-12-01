@@ -1,4 +1,4 @@
-import { resetRpc } from "../../../shared/explain";
+import { explainCancelRpc, resetRpc } from "../../../shared/explain";
 import { type PermissionPrompt, permissionPromptsStream, permissionRespondRpc } from "../../../shared/permission";
 import { pageUrl, webWorkspaceRpc } from "../../../shared/web";
 import { AUTO, type ContentEvent, type ContentRequest, type PanelRequest, type PanelState, type Workspace } from "../messages";
@@ -237,6 +237,14 @@ async function handlePanel(request: PanelRequest): Promise<void> {
       return;
     case "message.close":
       page?.closeMessage();
+      return;
+    case "request.cancel":
+      try {
+        const { canceled } = await daemon.call<{ canceled: boolean }>(explainCancelRpc, { requestId: request.requestId });
+        if (!canceled) pages.notify("이미 끝난 질문입니다.");
+      } catch (cause) {
+        pages.notify(`질문을 취소하지 못했습니다: ${describe(cause)}`);
+      }
       return;
     case "permission":
       try {

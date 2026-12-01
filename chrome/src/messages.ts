@@ -44,6 +44,8 @@ export interface Message {
   answer: string | null;
   /** With a footnote label, the panel shows that footnote's current content instead of `answer`. */
   note?: string;
+  /** The explain request a pending message waits for, so it can be canceled. */
+  requestId?: string;
 }
 
 /**
@@ -132,4 +134,6 @@ export type PanelRequest =
   | { type: "note.exclude"; label: string }
   | { type: "note.sent"; label: string }
   | { type: "message.close" }
+  /** Cancels the explain request `requestId`; its call fails and nothing is saved. */
+  | { type: "request.cancel"; requestId: string }
   | { type: "permission"; id: string; allow: boolean };

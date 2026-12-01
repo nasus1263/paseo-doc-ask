@@ -380,10 +380,17 @@ function MessageArea({ state, notes, send }: { state: PanelState; notes: Footnot
         <div className={`status ${message.kind}`}>
           {message.kind === "pending" && <span className="spinner" />}
           <span>{message.status}</span>
+          {message.kind === "pending" && message.requestId && (
+            <IconButton
+              title="취소"
+              onClick={() => send({ type: "request.cancel", requestId: message.requestId! })}
+              icon={ICON.stop}
+            />
+          )}
           <IconButton title="닫기" onClick={() => send({ type: "message.close" })} icon={ICON.close} />
         </div>
       )}
-      {message.kind === "pending" && <div className="request-title">{message.title}</div>}
+      {message.kind === "pending" && note && <div className="request-title">{message.title}</div>}
       {note && message.kind !== "failed" ? (
         <>
           <NoteView note={note} send={send} asking={state.asking.filter((entry) => entry.label === note.label)} />
@@ -394,9 +401,15 @@ function MessageArea({ state, notes, send }: { state: PanelState; notes: Footnot
             </div>
           )}
         </>
+      ) : message.kind === "pending" ? (
+        // A new question being answered is drawn as the card its footnote will become.
+        <div className="unit">
+          <div className="unit-title">{message.title.replace(/\s+/g, " ").trim()}</div>
+          {message.answer && <Markdown text={message.answer} />}
+        </div>
       ) : (
         <>
-          {message.kind !== "note" && message.kind !== "pending" && <div className="request-title">{message.title}</div>}
+          {message.kind !== "note" && <div className="request-title">{message.title}</div>}
           {message.answer && <Markdown text={message.answer} />}
         </>
       )}
@@ -767,6 +780,7 @@ const ICON = {
   eraser: '<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19M22 21H7M5 11l9 9"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
   term: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
   visual: '<rect x="3" y="3" width="7" height="7" rx="1"/><circle cx="17.5" cy="6.5" r="3.5"/><path d="M6.5 14 3 21h7z"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
