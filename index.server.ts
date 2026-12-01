@@ -3,7 +3,7 @@ import { listWorkspaceBookmarks } from "./server/bookmarks";
 import { readChatNotes, writeChatNotes } from "./server/chat-notes";
 import { readComments, writeComments } from "./server/comments";
 import { commitFootnotes } from "./server/commit";
-import { createExplain, resetContext } from "./server/explainer";
+import { cancelExplain, createExplain, explainSession, resetContext } from "./server/explainer";
 import { loadImage, saveImage } from "./server/image-store";
 import { readImage } from "./server/images";
 import { findFolders, openInSystem } from "./server/folders";
@@ -18,7 +18,9 @@ import {
   commentsReadRpc,
   commentsWriteRpc,
   commitRpc,
+  explainCancelRpc,
   explainRpc,
+  explainSessionRpc,
   explainStream,
   promptSettings,
   resetRpc,
@@ -62,6 +64,8 @@ export default function contribute(server: PluginServerContext) {
       { once: true },
     );
   });
+  server.handle(explainCancelRpc, cancelExplain);
+  server.handle(explainSessionRpc, explainSession);
   server.handle(resetRpc, resetContext);
   server.handle(commitRpc, commitFootnotes);
   server.handle(commentsReadRpc, readComments);

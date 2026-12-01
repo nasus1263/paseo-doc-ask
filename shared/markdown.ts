@@ -288,40 +288,6 @@ function removeDefinition(text: string, label: string): string {
 }
 
 /**
- * Removes annotations the selection `at` overlaps: highlights that intersect it, and bare
- * references inside it or right at its end. Their definitions are removed from both texts.
- * Returns the texts, the selection shifted to match, and the removed footnote labels.
- */
-export function removeOverlapping(
-  doc: string,
-  comments: string,
-  at: TextRange,
-): { doc: string; comments: string; at: TextRange; removed: string[] } {
-  const overlapping = findAnnotations(doc).filter((note) =>
-    note.highlighted
-      ? note.span.from < at.to && note.span.to > at.from
-      : note.span.from >= at.from && note.span.from <= at.to,
-  );
-  const removals = overlapping.flatMap((note) => note.removals).sort((a, b) => b.from - a.from);
-  let { from, to } = at;
-  for (const cut of removals) {
-    doc = doc.slice(0, cut.from) + doc.slice(cut.to);
-    const length = cut.to - cut.from;
-    const shift = (offset: number) => (offset >= cut.to ? offset - length : offset > cut.from ? cut.from : offset);
-    from = shift(from);
-    to = shift(to);
-  }
-  const removed = [...new Set(overlapping.map((note) => note.label).filter((label): label is string => label !== null))];
-  for (const label of removed) {
-    // Keep a definition another reference still uses.
-    if (new RegExp(`\\[\\^${escapeRegExp(label)}\\](?!:)`).test(doc)) continue;
-    doc = removeDefinition(doc, label);
-    comments = removeDefinition(comments, label);
-  }
-  return { doc, comments, at: { from, to }, removed };
-}
-
-/**
  * Removes footnote `label` entirely: the highlights it is attached to, every reference to it,
  * and its definition (with its bookmark and memo) from both texts. `found` reports whether
  * anything was removed.
@@ -342,15 +308,12 @@ export function removeFootnote(
   return { doc: nextDoc, comments: nextComments, found: nextDoc !== doc || nextComments !== comments };
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /**
- * Annotates the selection `at` of `doc`: replaces annotations it overlaps, highlights it with
- * `==` when that keeps the markup intact, and references a new footnote right after it. The
- * definition is appended to `comments`, the document's companion comment file. Labels are
- * unique across both texts.
+ * Annotates the selection `at` of `doc`: highlights it with `==` when that keeps the markup
+ * intact, and references a new footnote right after it. The definition is appended to
+ * `comments`, the document's companion comment file. Labels are unique across both texts.
+ * Annotations it overlaps are kept; highlights cannot nest, so an overlapping one gets only its
+ * reference.
  */
 export function annotate(
   doc: string,
@@ -360,16 +323,8 @@ export function annotate(
   subject: string,
   answer: string,
   options: { comment?: boolean; excluded?: boolean; images?: string[] } = {},
-): { doc: string; comments: string; id: string; replaced: string[] } {
-  // A reader's comment keeps the annotations it overlaps. Highlights cannot nest, so an
-  // overlapping comment gets only its reference.
-  const cleared = options.comment
-    ? { doc, comments, at, removed: [] as string[] }
-    : removeOverlapping(doc, comments, at);
-  ({ doc, comments, at } = cleared);
-  const overlaps =
-    options.comment &&
-    findAnnotations(doc).some((note) => note.span.from < at.to && note.span.to > at.from);
+): { doc: string; comments: string; id: string } {
+  const overlaps = findAnnotations(doc).some((note) => note.span.from < at.to && note.span.to > at.from);
   const id = nextFootnoteLabel(`${doc}\n${comments}`);
   const ref = `[^${id}]`;
   const mark = overlaps ? null : highlightRange(doc, at);
@@ -395,7 +350,6 @@ export function annotate(
     doc: withRef,
     comments: existing === "" ? `${definition}\n` : `${existing}\n\n${definition}\n`,
     id,
-    replaced: cleared.removed,
   };
 }
 

@@ -17,6 +17,8 @@ export interface Message {
   answer: string | null;
   /** With a footnote label, the panel shows that footnote's current content instead of `answer`. */
   note?: string;
+  /** The explain request a pending message waits for, so it can be canceled or its session opened. */
+  requestId?: string;
 }
 
 /**

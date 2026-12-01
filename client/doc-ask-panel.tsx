@@ -276,10 +276,10 @@ function DocAskViewer(props: PluginFilePanelProps) {
         else if (outcome.kind === "failed") toast.error(`${shortTitle(title)} — ${outcome.status}`);
         else toast.show(`${shortTitle(title)} — ${outcome.status}`, { variant: "success" });
       };
-      setMessage({ kind: "pending", title, status: "AI에게 묻는 중…", answer: null, note });
+      const requestId = newRequestId();
+      setMessage({ kind: "pending", title, status: "AI에게 묻는 중…", answer: null, note, requestId });
       showSidePanel();
       // The answer shows while it is written, as long as this request owns the panel.
-      const requestId = newRequestId();
       const stopFollowing = followAnswer(requestId, (draft) => {
         if (latestRequest.current !== request) return;
         setMessage((current) =>
@@ -356,14 +356,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
         const annotated = annotate(latest, latestComments, at, label, subject, answer);
         const failure = await saveAnnotated(latest, latestComments, annotated);
         if (failure) return failed(failure);
-        const replaced = annotated.replaced.length;
-        return {
-          kind: "saved",
-          title,
-          status: replaced > 0 ? `겹치던 기존 각주 ${replaced}개를 대체해 반영했습니다.` : "문서에 반영했습니다.",
-          answer,
-          note: annotated.id,
-        };
+        return { kind: "saved", title, status: "문서에 반영했습니다.", answer, note: annotated.id };
       };
       // Once the answer is kept, the instructions that went with it count as sent.
       const saveAndMark = async (): Promise<Message> => {
@@ -1605,6 +1598,8 @@ export function NoteDetail({
   imageBases,
   focusRequest,
   instructions,
+  onCancel,
+  onOpenSession,
 }: {
   message: Message;
   theme: Theme;
@@ -1627,6 +1622,10 @@ export function NoteDetail({
   imageBases: readonly string[];
   /** Changes whenever the follow-up field should take focus, such as on opening from the list. */
   focusRequest?: number;
+  /** Present while a question is being answered: cancels it. */
+  onCancel?: () => void;
+  /** Present while a question is being answered, where agents can be opened: opens its session. */
+  onOpenSession?: () => void;
 }) {
   const toast = useToast();
   // A footnote shows its latest content, which accumulates follow-ups; a failed save shows the
@@ -1837,6 +1836,12 @@ export function NoteDetail({
     <View style={styles.box}>
       <View style={styles.header}>
         <Text style={styles.status}>{message.status}</Text>
+        {onOpenSession ? (
+          <IconButton icon="ExternalLink" label="세션 열기" theme={theme} onPress={onOpenSession} />
+        ) : null}
+        {onCancel ? (
+          <IconButton icon="X" label="취소" theme={theme} color={theme.colors.statusDanger} onPress={onCancel} />
+        ) : null}
         {showsNote ? (
           <>
             <IconButton

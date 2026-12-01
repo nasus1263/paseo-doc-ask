@@ -322,14 +322,12 @@ class ChatController {
         ...(images?.length ? { images } : {}),
       });
       let id = "";
-      let replaced = 0;
       const failure = await this.update((latest) => {
         const result = annotateChat(latest, selection.source, selection.key, range, label, subject, answer);
         id = result.id;
-        replaced = result.replaced.length;
         return result.comments;
       }, "");
-      return { answer, failure, note: id, replaced };
+      return { answer, failure, note: id };
     });
   }
 
@@ -445,7 +443,7 @@ class ChatController {
           appendToFootnote(latest, labelOfNote, label, subject, answer, whole ? undefined : selected),
         "저장 실패: 이 각주를 찾지 못했습니다.",
       );
-      return { answer, failure, note: labelOfNote, replaced: 0 };
+      return { answer, failure, note: labelOfNote };
     });
   }
 
@@ -455,7 +453,7 @@ class ChatController {
     work: (
       deps: Deps,
       requestId: string,
-    ) => Promise<{ answer: string; failure: string | null; note: string; replaced: number }>,
+    ) => Promise<{ answer: string; failure: string | null; note: string }>,
   ): Promise<void> {
     const deps = this.deps;
     if (!deps?.workspaceId) return;
@@ -466,10 +464,10 @@ class ChatController {
       else if (message.kind === "failed") deps.toast.error(`${shortTitle(title)} — ${message.status}`);
       else deps.toast.show(`${shortTitle(title)} — ${message.status}`, { variant: "success" });
     };
-    this.set({ message: { kind: "pending", title, status: "AI에게 묻는 중…", answer: null, note } });
+    const requestId = newRequestId();
+    this.set({ message: { kind: "pending", title, status: "AI에게 묻는 중…", answer: null, note, requestId } });
     this.showSidePanel();
     // The answer shows while it is written, as long as this request owns the panel.
-    const requestId = newRequestId();
     const stopFollowing = followAnswer(requestId, (draft) => {
       const current = this.state.message;
       if (this.latestRequest === request && current?.kind === "pending") this.set({ message: { ...current, answer: draft } });
@@ -480,9 +478,7 @@ class ChatController {
         report({ kind: "failed", title, status: result.failure, answer: result.answer, note });
         return;
       }
-      const status =
-        result.replaced > 0 ? `겹치던 기존 각주 ${result.replaced}개를 대체해 반영했습니다.` : "각주에 반영했습니다.";
-      report({ kind: "saved", title, status, answer: result.answer, note: result.note });
+      report({ kind: "saved", title, status: "각주에 반영했습니다.", answer: result.answer, note: result.note });
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : String(cause);
       report({ kind: "failed", title, status: `요청 실패: ${reason}`, answer: null, note });

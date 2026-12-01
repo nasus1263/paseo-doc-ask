@@ -20,7 +20,6 @@ import {
   type NoteAnchor,
   nextFootnoteLabel,
   prepareFootnotes,
-  removeFootnote,
   plainLine,
   setNoteMeta,
   superscript,
@@ -537,10 +536,8 @@ export function markSent(comments: string, labels: readonly string[]): string {
 }
 
 /**
- * Adds a footnote on `range` of a message and appends its definition with its anchor. An AI
- * answer replaces footnotes on the same message that overlap it; a reader's comment
- * (`comment: true`) keeps them. Returns the new comment text, the new label, and the replaced
- * labels.
+ * Adds a footnote on `range` of a message and appends its definition with its anchor. Footnotes
+ * it overlaps are kept. Returns the new comment text and the new label.
  */
 export function annotateChat(
   comments: string,
@@ -551,17 +548,7 @@ export function annotateChat(
   subject: string,
   answer: string,
   options: { comment?: boolean; excluded?: boolean; images?: string[] } = {},
-): { comments: string; id: string; replaced: string[] } {
-  const replaced: string[] = [];
-  if (!options.comment) {
-    for (const note of chatNotes(comments)) {
-      if (note.meta.anchor?.message !== key) continue;
-      const other = anchorRange(text, note.meta.anchor);
-      if (!other || other.from >= range.to || other.to <= range.from) continue;
-      comments = removeFootnote("", comments, note.label).comments;
-      replaced.push(note.label);
-    }
-  }
+): { comments: string; id: string } {
   const id = nextFootnoteLabel(comments);
   const existing = comments.replace(/\s+$/, "");
   const definition = buildFootnote(id, heading, subject, answer);
@@ -572,7 +559,7 @@ export function annotateChat(
     ...(options.comment && options.excluded ? { excluded: true } : {}),
     ...(options.comment && options.images?.length ? { images: options.images } : {}),
   };
-  return { comments: setNoteMeta(appended, id, meta) ?? appended, id, replaced };
+  return { comments: setNoteMeta(appended, id, meta) ?? appended, id };
 }
 
 /** Whether completed assistant messages are drawn by the plugin so they can carry footnotes. */

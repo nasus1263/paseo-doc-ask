@@ -79,32 +79,29 @@ test("annotate highlights and references in the document, defines in the comment
     doc: "# T\n\nAlpha ==**beta**==[^1] gamma.\n\nNext.\n",
     comments: "[^1]: **질문: 왜?**\n\n    답\n",
     id: "1",
-    replaced: [],
   });
 });
 
-test("annotate replaces an overlapping annotation", () => {
+test("annotate keeps an overlapping annotation and adds only a reference", () => {
   const doc = "x ==ab==[^1]cdefgh y\n";
   const comments = "[^1]: **설명: ab**\n\n    old\n\n[^2]: **설명: z**\n\n    keep\n";
   // The user selects "bcd" in the rendered text.
   const from = doc.indexOf("b==");
   const to = doc.indexOf("d") + 1;
   assert.deepEqual(annotate(doc, comments, { from, to }, "설명", "bcd", "new"), {
-    doc: "x a==bcd==[^3]efgh y\n",
-    comments: "[^2]: **설명: z**\n\n    keep\n\n[^3]: **설명: bcd**\n\n    new\n",
+    doc: "x ==ab==[^1]cd[^3]efgh y\n",
+    comments: `${comments}\n[^3]: **설명: bcd**\n\n    new\n`,
     id: "3",
-    replaced: ["1"],
   });
 });
 
-test("annotate replaces a bare reference inside the selection", () => {
+test("annotate keeps a bare reference inside the selection", () => {
   const doc = "abc[^3]def\n";
   const comments = "[^3]: **설명: c**\n\n    old\n";
   const to = doc.indexOf("d") + 1;
-  const { doc: next, comments: notes, replaced } = annotate(doc, comments, { from: 1, to }, "설명", "bcd", "A");
-  assert.equal(next, "a==bcd==[^1]ef\n");
-  assert.equal(notes, "[^1]: **설명: bcd**\n\n    A\n");
-  assert.deepEqual(replaced, ["3"]);
+  const { doc: next, comments: notes } = annotate(doc, comments, { from: 1, to }, "설명", "bcd", "A");
+  assert.equal(next, "abc[^3]d[^4]ef\n");
+  assert.equal(notes, `${comments}\n[^4]: **설명: bcd**\n\n    A\n`);
 });
 
 test("annotate numbers past labels in both files and appends to existing comments", () => {
@@ -115,7 +112,6 @@ test("annotate numbers past labels in both files and appends to existing comment
     doc: "a ==x==[^1] ==b==[^2]\n",
     comments: "[^1]: **설명: x**\n\n    old\n\n[^2]: **설명: b**\n\n    new\n",
     id: "2",
-    replaced: [],
   });
 });
 
@@ -264,7 +260,6 @@ test("a document comment keeps overlapping notes and adds only a reference there
   const comments = "[^1]: **설명: abc**\n\n    old\n";
   const from = doc.indexOf("b");
   const result = annotate(doc, comments, { from, to: from + 1 }, "주석", "b", "내 생각", { comment: true });
-  assert.deepEqual(result.replaced, []);
   assert.equal(result.doc, "x ==ab[^2]c==[^1] y\n");
   const { notes } = prepareFootnotes(result.doc, result.comments);
   assert.deepEqual(

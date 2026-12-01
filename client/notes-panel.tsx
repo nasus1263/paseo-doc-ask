@@ -7,7 +7,7 @@ import { type FootnoteInstructions, NoteDetail, PromptModal } from "./doc-ask-pa
 import { openBookmarksPanel } from "./host";
 import { NoteTitle } from "./note-title";
 import { type NotesSnapshot, useNotes } from "./notes-store";
-import { promptSettings, resetRpc } from "../shared/explain";
+import { explainCancelRpc, explainSessionRpc, promptSettings, resetRpc } from "../shared/explain";
 import { directoryOf } from "../shared/links";
 import { type Footnote, plainLine, splitTitle } from "../shared/markdown";
 
@@ -18,7 +18,7 @@ const LIST_HEIGHT = 240;
  * The side "주석" panel: the open footnote of the document viewer last used, and that document's
  * footnote list. Selecting a footnote in the list jumps to it in the document.
  */
-export function NotesPanel({ theme, layout, workspaceId }: PluginWorkspacePanelProps) {
+export function NotesPanel({ theme, layout, workspaceId, navigation }: PluginWorkspacePanelProps) {
   const notes = useNotes();
   const pad = layout.compact ? 12 : 14;
   // Opening a note from the list puts the cursor in its follow-up field.
@@ -33,6 +33,30 @@ list`);
 detail
 ${notes?.message?.note ?? ""}`);
   const root = useWorkspace(workspaceId, (workspace) => workspace.directory);
+  // A question being answered can be canceled, or its explainer session opened to watch it.
+  const toast = useToast();
+  const cancel = useRpc(explainCancelRpc);
+  const findSession = useRpc(explainSessionRpc);
+  const pendingRequest = notes?.message?.kind === "pending" ? notes.message.requestId : undefined;
+  const failedWith = (what: string, cause: unknown) =>
+    toast.error(`${what}: ${cause instanceof Error ? cause.message : String(cause)}`);
+  const cancelRequest = async (requestId: string) => {
+    try {
+      const { canceled } = await cancel({ requestId });
+      if (!canceled) toast.show("이미 끝난 질문입니다.");
+    } catch (cause) {
+      failedWith("질문을 취소하지 못했습니다", cause);
+    }
+  };
+  const openSession = async (requestId: string) => {
+    try {
+      const { agentId } = await findSession({ requestId });
+      if (agentId) navigation?.openAgent({ agentId });
+      else toast.show("아직 비어 있는 해설 세션을 기다리는 중입니다.");
+    } catch (cause) {
+      failedWith("세션을 열지 못했습니다", cause);
+    }
+  };
   // A relative image path is read against the document's folder, then the workspace's.
   const documentPath = notes?.path.startsWith("agent:") ? null : (notes?.path ?? null);
   const imageBases = useMemo(
@@ -295,6 +319,8 @@ ${notes?.message?.note ?? ""}`);
             imageBases={imageBases}
             focusRequest={focusRequest}
             instructions={instructions}
+            onCancel={pendingRequest ? () => void cancelRequest(pendingRequest) : undefined}
+            onOpenSession={pendingRequest && navigation ? () => void openSession(pendingRequest) : undefined}
           />
         </ScrollView>
       ) : null}

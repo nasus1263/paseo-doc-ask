@@ -178,14 +178,12 @@ class PageNotes {
         ...(images.length ? { images } : {}),
       });
       let id = "";
-      let replaced = 0;
       const failure = await this.update((latest) => {
         const result = annotateChat(latest, selection.pageText, PAGE_KEY, range, label, subject, answer);
         id = result.id;
-        replaced = result.replaced.length;
         return markSent(result.comments, outgoing.labels);
       }, "");
-      return { answer, failure, note: id, replaced };
+      return { answer, failure, note: id };
     }));
   }
 
@@ -270,7 +268,7 @@ class PageNotes {
         const appended = appendToFootnote(latest, labelOfNote, label, subject, answer, whole ? undefined : selected);
         return appended === null ? null : markSent(appended, outgoing.labels);
       }, "저장 실패: 이 각주를 찾지 못했습니다.");
-      return { answer, failure, note: labelOfNote, replaced: 0 };
+      return { answer, failure, note: labelOfNote };
     });
     await (passage ? this.asking(passage, request) : request());
   }
@@ -322,7 +320,7 @@ class PageNotes {
     work: (
       workspaceId: string,
       requestId: string,
-    ) => Promise<{ answer: string; failure: string | null; note: string; replaced: number }>,
+    ) => Promise<{ answer: string; failure: string | null; note: string }>,
   ): Promise<void> {
     const request = ++this.latestRequest;
     const report = (message: Message) => {
@@ -354,9 +352,7 @@ class PageNotes {
         report({ kind: "failed", title, status: result.failure, answer: result.answer, note });
         return;
       }
-      const status =
-        result.replaced > 0 ? `겹치던 기존 각주 ${result.replaced}개를 대체해 반영했습니다.` : "각주에 반영했습니다.";
-      report({ kind: "saved", title, status, answer: result.answer, note: result.note });
+      report({ kind: "saved", title, status: "각주에 반영했습니다.", answer: result.answer, note: result.note });
     } catch (cause) {
       report({ kind: "failed", title, status: `요청 실패: ${describe(cause)}`, answer: null, note });
     } finally {

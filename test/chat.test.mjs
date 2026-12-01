@@ -50,15 +50,14 @@ test("annotateChat stores the anchor and chatMarks highlights only that message"
   assert.equal(chatMarks(text, "other", chatNotes(first.comments)).body, text);
 });
 
-test("annotateChat replaces overlapping notes on the same message only", () => {
+test("annotateChat keeps overlapping notes", () => {
   const text = "abcdefgh";
   let comments = annotateChat("", text, "m1", { from: 0, to: 2 }, "설명", "ab", "A").comments;
   comments = annotateChat(comments, "zz", "m2", { from: 0, to: 2 }, "설명", "zz", "Z").comments;
   const next = annotateChat(comments, text, "m1", { from: 1, to: 4 }, "설명", "bcd", "B");
-  assert.deepEqual(next.replaced, ["1"]);
   assert.deepEqual(
     chatNotes(next.comments).map((n) => [n.label, n.meta.anchor?.message]),
-    [["2", "m2"], ["3", "m1"]],
+    [["1", "m1"], ["2", "m2"], ["3", "m1"]],
   );
 });
 
@@ -77,7 +76,6 @@ test("a comment keeps overlapping notes and both stay reachable", () => {
   const commented = annotateChat(explained.comments, text, "m", { from: 0, to: 9 }, "주석", "멱등성은 중요하다", "동의함", {
     comment: true,
   });
-  assert.deepEqual(commented.replaced, []);
   const notes = chatNotes(commented.comments);
   assert.deepEqual(notes.map((n) => [n.label, n.meta.comment === true]), [["1", false], ["2", true]]);
   const { body, marks } = chatMarks(text, "m", notes);
@@ -91,12 +89,11 @@ test("a comment keeps overlapping notes and both stay reachable", () => {
 });
 
 test("a highlight and an instruction ending at the same place add no number", () => {
-  const text = "abc";
-  let comments = annotateChat("", text, "m", { from: 0, to: 3 }, "설명", "abc", "A").comments;
-  comments = annotateChat(comments, text, "m", { from: 1, to: 3 }, "설명", "bc", "B").comments;
-  comments = annotateChat(comments, text, "m", { from: 2, to: 3 }, "지시", "c", "C", { comment: true }).comments;
-  // "bc" replaced "abc" as footnote 1; the instruction ending at the same place adds no number.
-  assert.equal(chatMarks(text, "m", chatNotes(comments)).body, "a⁣b⁡c⁤⁢");
+  const text = "bc";
+  let comments = annotateChat("", text, "m", { from: 0, to: 2 }, "설명", "bc", "B").comments;
+  comments = annotateChat(comments, text, "m", { from: 1, to: 2 }, "지시", "c", "C", { comment: true }).comments;
+  // The instruction ending where the highlight ends adds no number.
+  assert.equal(chatMarks(text, "m", chatNotes(comments)).body, "⁣b⁡c⁤⁢");
 });
 
 test("explanations are numbered first and instructions after them", () => {

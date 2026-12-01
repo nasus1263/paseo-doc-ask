@@ -54,6 +54,20 @@ export const explainStream = defineSubscription({
   event: z.object({ text: z.string() }),
 });
 
+/** Cancels the `explainRpc` request `requestId`; its call fails and its explainer is discarded. */
+export const explainCancelRpc = defineRpc({
+  name: "doc-ask.explain.cancel",
+  input: z.object({ requestId: z.string() }),
+  output: z.object({ canceled: z.boolean() }),
+});
+
+/** The explainer answering request `requestId`; null before one is free or after it finished. */
+export const explainSessionRpc = defineRpc({
+  name: "doc-ask.explain.session",
+  input: z.object({ requestId: z.string() }),
+  output: z.object({ agentId: z.string().nullable() }),
+});
+
 /** Starts a fresh explainer session for the workspace by archiving the current one. */
 export const resetRpc = defineRpc({
   name: "doc-ask.reset",

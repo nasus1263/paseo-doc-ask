@@ -45,10 +45,46 @@ const seenDocs = new Map<string, Map<string, string>>();
 /** Per-workspace explainer pools: questions asked together each get their own agent. */
 const pools = new Map<string, AgentPool>();
 
+/** Requests in flight by request ID: the explainer answering, once one is lent, and how to cancel. */
+const inFlight = new Map<string, { agentId: string | null; canceled: boolean; cancel: () => void }>();
+
 /** The explain handler; `readExtraPrompt` supplies the user's extra instructions per question. */
 export function createExplain(readExtraPrompt: () => Promise<string>) {
-  return async (input: RpcInput<typeof explainRpc>, { paseo }: PluginHandlerContext) =>
-    withExplainer(paseo, input.workspaceId, async (agentId) => ask(paseo, agentId, input, await readExtraPrompt()));
+  return async (input: RpcInput<typeof explainRpc>, { paseo }: PluginHandlerContext) => {
+    let cancel = () => {};
+    const canceled = new Promise<never>((_, reject) => {
+      cancel = () => reject(new Error("질문을 취소했습니다."));
+    });
+    canceled.catch(() => {});
+    const entry = { agentId: null as string | null, canceled: false, cancel };
+    if (input.requestId) inFlight.set(input.requestId, entry);
+    // A canceled request stops waiting at once; its explainer is archived, which ends the turn.
+    const answer = withExplainer(paseo, input.workspaceId, async (agentId) => {
+      if (entry.canceled) return { value: { answer: "" }, keep: true };
+      entry.agentId = agentId;
+      return Promise.race([ask(paseo, agentId, input, await readExtraPrompt()), canceled]);
+    });
+    answer.catch(() => {});
+    try {
+      return await Promise.race([answer, canceled]);
+    } finally {
+      if (input.requestId && inFlight.get(input.requestId) === entry) inFlight.delete(input.requestId);
+    }
+  };
+}
+
+/** Cancels request `requestId` if it is still running. */
+export function cancelExplain({ requestId }: { requestId: string }): { canceled: boolean } {
+  const entry = inFlight.get(requestId);
+  if (!entry || entry.canceled) return { canceled: false };
+  entry.canceled = true;
+  entry.cancel();
+  return { canceled: true };
+}
+
+/** The explainer answering request `requestId`, if one has been lent to it. */
+export function explainSession({ requestId }: { requestId: string }): { agentId: string | null } {
+  return { agentId: inFlight.get(requestId)?.agentId ?? null };
 }
 
 /** Retires the workspace's explainers, running ones once they finish; the next question starts fresh. */
