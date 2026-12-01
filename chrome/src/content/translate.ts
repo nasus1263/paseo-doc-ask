@@ -86,6 +86,9 @@ export class Translator {
   private hideTimer: ReturnType<typeof setTimeout> | undefined;
   private repaint: ReturnType<typeof setTimeout> | undefined;
   private frame = 0;
+  /** A right click during a 번역모드 drag: the drag ends without asking, and no menu opens. */
+  private canceled = false;
+  private suppressMenu = false;
 
   constructor(
     private readonly overlay: Overlay,
@@ -93,7 +96,20 @@ export class Translator {
   ) {
     document.addEventListener("keydown", (event) => this.onKey(event), true);
     document.addEventListener("mousedown", (event) => {
+      if (this.modeOn && event.button === 2 && event.buttons & 1) {
+        event.preventDefault();
+        this.canceled = true;
+        this.suppressMenu = true;
+        getSelection()?.removeAllRanges();
+        return;
+      }
+      if (event.button === 0) this.canceled = false;
       if (this.shown && !this.overlay.contains(event.target)) this.hide();
+    }, true);
+    document.addEventListener("contextmenu", (event) => {
+      if (!this.suppressMenu) return;
+      this.suppressMenu = false;
+      event.preventDefault();
     }, true);
     document.addEventListener("mousemove", (event) => this.onMove(event), { passive: true });
     new MutationObserver((records) => {
@@ -153,6 +169,11 @@ export class Translator {
   /** 번역모드: explains the selection just made, snapped to words unless it reads as Japanese. */
   fromSelection(): void {
     const selection = getSelection();
+    if (this.canceled) {
+      this.canceled = false;
+      selection?.removeAllRanges();
+      return;
+    }
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
     const range = selection.getRangeAt(0);
     if (editable(range.startContainer) || this.overlay.host.contains(range.commonAncestorContainer)) return;

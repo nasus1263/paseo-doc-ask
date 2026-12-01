@@ -5,6 +5,8 @@ import type { TranslationRecord } from "./translate/logic";
 
 const list = document.getElementById("list") as HTMLElement;
 const search = document.getElementById("search") as HTMLInputElement;
+const count = document.getElementById("count") as HTMLElement;
+const TRASH = '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>';
 let records: TranslationRecord[] = [];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -23,6 +25,7 @@ function matches(record: TranslationRecord, query: string): boolean {
 
 function render(): void {
   const query = search.value.trim().toLowerCase();
+  count.textContent = records.length ? `${records.length}건` : "";
   const pages = new Map<string, TranslationRecord[]>();
   for (const record of [...records].sort((a, b) => b.createdAt - a.createdAt)) {
     if (!matches(record, query)) continue;
@@ -35,21 +38,33 @@ function render(): void {
   list.replaceChildren(
     ...[...pages].map(([url, items]) => {
       const section = el("section", "page");
-      const title = el("h2");
+      const head = el("div", "page-head");
+      const titles = el("div", "titles");
       const link = el("a", "", items[0].title || url);
       link.href = url;
       link.target = "_blank";
-      title.append(link);
-      section.append(title, el("div", "url", url));
+      const address = el("div", "url", url);
+      address.title = url;
+      titles.append(link);
+      if (items[0].title) titles.append(address);
+      head.append(titles, el("span", "badge", `${items.length}`));
+      section.append(head);
       for (const record of items) {
         const item = el("div", "item");
         const text = el("div", "text");
-        text.append(
-          el("div", "selected", record.selected),
-          el("div", "meaning", record.result.meaning),
-          el("div", "meta", `${new Date(record.createdAt).toLocaleString()} · ${record.sourceLang || "?"} → ${record.targetLang} · ${record.model} · ${record.trigger === "mode" ? "번역모드" : "버튼"}`),
+        text.append(el("div", "selected", record.selected), el("div", "meaning", record.result.meaning));
+        if (record.result.in_context) text.append(el("div", "context", record.result.in_context));
+        const meta = el("div", "meta");
+        meta.append(
+          el("span", "", new Date(record.createdAt).toLocaleString()),
+          el("span", "chip", `${record.sourceLang || "?"} → ${record.targetLang}`),
+          el("span", "chip", record.trigger === "mode" ? "번역모드" : "버튼"),
+          el("span", "chip", record.model),
         );
-        const remove = el("button", "", "삭제");
+        text.append(meta);
+        const remove = el("button", "remove");
+        remove.title = "삭제";
+        remove.innerHTML = TRASH;
         remove.addEventListener("click", async () => {
           if (record.id === undefined) return;
           await deleteRecord(record.id);
