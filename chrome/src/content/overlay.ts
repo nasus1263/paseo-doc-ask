@@ -113,10 +113,10 @@ export class Overlay {
     const box = document.createElement("div");
     box.className = "box";
     const save = options.edit ? "지시 저장" : "지시";
-    box.innerHTML = `<textarea rows="1" placeholder="내용 입력 · Enter 질문(비우면 설명) · Ctrl+Enter ${save} · 이미지 붙여넣기"></textarea>
+    box.innerHTML = `<textarea rows="1" placeholder="내용 입력 · Enter ${save} · Ctrl+Enter 질문(비우면 설명) · 이미지 붙여넣기"></textarea>
       <div class="images"></div>
       <div class="row"><span class="status"></span>
-        ${button("term", "설명 (빈 칸에서 Enter)")}${button("visual", "시각화")}${button("question", "질문 (Enter)")}${button("send", "")}${button("comment", `${save} (Ctrl+Enter)`)}
+        ${button("term", "설명 (빈 칸에서 Ctrl+Enter)")}${button("visual", "시각화")}${button("question", "질문 (Ctrl+Enter)")}${button("send", "")}${button("comment", `${save} (Enter)`)}
       </div><div class="grip" title="크기 조절"></div>`;
     this.root.append(box);
     this.box = box;
@@ -251,10 +251,10 @@ export class Overlay {
         this.closeBox();
       } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
-        comment();
+        ask(input.value.trim() ? "question" : "term");
       } else if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
-        ask(input.value.trim() ? "question" : "term");
+        comment();
       } else if (event.key.toLowerCase() === "c" && (event.ctrlKey || event.metaKey) && input.value === "") {
         event.preventDefault();
         void navigator.clipboard.writeText(options.selectedText).then(() => (status.textContent = ""));
