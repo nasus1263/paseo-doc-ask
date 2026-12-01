@@ -18,10 +18,16 @@ export function RichMarkdown({ text, theme, bases }: { text: string; theme: Them
     () =>
       splitVisuals(
         Platform.OS === "web"
-          ? mermaidAsVisuals(withImages, { foreground: c.foreground, muted: c.foregroundMuted, border: c.border, surface: c.surface1 })
+          ? mermaidAsVisuals(withImages, {
+              foreground: c.foreground,
+              muted: c.foregroundMuted,
+              // The card behind the frame is surface1 with a faint border; nodes need to stand out.
+              border: c.foregroundMuted,
+              surface: c.surface0,
+            })
           : withImages,
       ),
-    [withImages, c.foreground, c.foregroundMuted, c.border, c.surface1],
+    [withImages, c.foreground, c.foregroundMuted, c.surface0],
   );
   return (
     <>

@@ -82,7 +82,7 @@ export function mermaidAsVisuals(text: string, colors: DiagramColors): string {
     const escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const html = [
       `<pre class="mermaid" style="margin:0;background:none">${escaped}</pre>`,
-      `<script type="module">import mermaid from "${MERMAID_MODULE}";mermaid.initialize(${JSON.stringify(config)});await mermaid.run();</script>`,
+      `<script type="module">import mermaid from "${MERMAID_MODULE}";mermaid.initialize(${JSON.stringify(config)});await document.fonts.ready;await mermaid.run();</script>`,
     ].join("\n");
     return `${indent}${fence}html\n${html}\n${indent}${fence}`;
   });
