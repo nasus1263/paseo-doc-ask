@@ -12,7 +12,7 @@ import {
   wordsLayout,
 } from "../translate/logic";
 import { iconButton, type Overlay } from "./overlay";
-import { offsetAt, rangeAt, readPageText } from "./page-text";
+import { offsetAt, type PageText, rangeAt, readPageText } from "./page-text";
 
 /**
  * 풀이 by the local LLM on the page: the 번역 button beside the 내용 입력 box, and 번역모드
@@ -89,6 +89,12 @@ export class Translator {
   /** A right click during a 번역모드 drag: the drag ends without asking, and no menu opens. */
   private canceled = false;
   private suppressMenu = false;
+  /**
+   * A 번역모드 drag, which the extension draws itself so the selection snaps to words while it
+   * grows: the page text when it started, where it started, and the text around that point.
+   */
+  private drag: { page: PageText; anchor: number; context: string } | null = null;
+  private dragFrame = 0;
 
   constructor(
     private readonly overlay: Overlay,
@@ -100,12 +106,18 @@ export class Translator {
         event.preventDefault();
         this.canceled = true;
         this.suppressMenu = true;
+        this.drag = null;
         getSelection()?.removeAllRanges();
         return;
       }
-      if (event.button === 0) this.canceled = false;
+      if (event.button === 0) {
+        this.canceled = false;
+        this.drag = null;
+      }
       if (this.shown && !this.overlay.contains(event.target)) this.hide();
+      if (event.button === 0 && this.modeOn) this.startDrag(event);
     }, true);
+    document.addEventListener("mousemove", (event) => this.onDrag(event), true);
     document.addEventListener("contextmenu", (event) => {
       if (!this.suppressMenu) return;
       this.suppressMenu = false;
@@ -166,8 +178,61 @@ export class Translator {
 
   // --- asking ------------------------------------------------------------------------------
 
+  /** The page text offset under a point, and the text node holding it. */
+  private pointAt(page: PageText, x: number, y: number): { offset: number; node: Node } | null {
+    const position = document.caretPositionFromPoint?.(x, y);
+    const node = position?.offsetNode ?? null;
+    if (!position || !node) return null;
+    const offset = offsetAt(page, node, position.offset);
+    return offset === null ? null : { offset, node };
+  }
+
+  /** Takes over a press on page text in 번역모드; Chrome's own selection would not snap. */
+  private startDrag(event: MouseEvent): void {
+    const target = event.target as Element | null;
+    if (!target || this.overlay.contains(target) || editable(target)) return;
+    // A press on an element's scrollbar stays the browser's.
+    if (target instanceof HTMLElement && target.clientWidth > 0 && (event.offsetX > target.clientWidth || event.offsetY > target.clientHeight)) return;
+    const page = readPageText();
+    const point = this.pointAt(page, event.clientX, event.clientY);
+    if (!point) return;
+    event.preventDefault();
+    getSelection()?.removeAllRanges();
+    const block = blockOf(point.node);
+    this.drag = { page, anchor: point.offset, context: clipContext(block?.innerText ?? "", "") };
+  }
+
+  /** Grows the drag's selection to the word under the pointer, or by character in Japanese. */
+  private onDrag(event: MouseEvent): void {
+    if (!this.drag) return;
+    if (!(event.buttons & 1)) {
+      this.drag = null;
+      return;
+    }
+    if (this.dragFrame) return;
+    const { clientX: x, clientY: y } = event;
+    this.dragFrame = requestAnimationFrame(() => {
+      this.dragFrame = 0;
+      const drag = this.drag;
+      if (!drag) return;
+      const point = this.pointAt(drag.page, x, y);
+      if (!point) return;
+      const from = Math.min(drag.anchor, point.offset);
+      const to = Math.max(drag.anchor, point.offset);
+      const selection = getSelection();
+      if (!selection) return;
+      const quote = drag.page.text.slice(from, to);
+      const snapped = from === to || isJapanese(quote, drag.context) ? { from, to } : snapToWords(drag.page.text, from, to);
+      const range = snapped.from < snapped.to ? rangeAt(drag.page, snapped.from, snapped.to) : null;
+      if (!range) return selection.removeAllRanges();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+  }
+
   /** 번역모드: explains the selection just made, snapped to words unless it reads as Japanese. */
   fromSelection(): void {
+    this.drag = null;
     const selection = getSelection();
     if (this.canceled) {
       this.canceled = false;
