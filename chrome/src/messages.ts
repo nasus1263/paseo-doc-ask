@@ -136,4 +136,6 @@ export type PanelRequest =
   | { type: "message.close" }
   /** Cancels the explain request `requestId`; its call fails and nothing is saved. */
   | { type: "request.cancel"; requestId: string }
+  /** Opens a folder in the file manager, or an HTML file in the default browser, on the daemon's machine. */
+  | { type: "path.open"; path: string }
   | { type: "permission"; id: string; allow: boolean };

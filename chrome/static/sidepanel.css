@@ -97,6 +97,7 @@ button.kind-toggle:hover { background: var(--surface); }
 .markdown p { margin: 0 0 8px; }
 .markdown pre { background: var(--surface); padding: 8px; border-radius: 6px; overflow-x: auto; }
 .markdown code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.markdown code.path { cursor: pointer; text-decoration: underline dotted; }
 .markdown table { border-collapse: collapse; margin: 6px 0; display: block; overflow-x: auto; }
 .markdown th, .markdown td { border: 1px solid var(--border); padding: 3px 8px; }
 .markdown img { max-width: 100%; }

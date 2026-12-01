@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { splitVisuals } from "../../../shared/visuals";
+import { localPathOf } from "./local-path";
 
 /**
  * Draws an answer as the plugin's notes panel does: Markdown with tables and Mermaid diagrams,
@@ -29,6 +30,12 @@ function MarkdownBlock({ text }: { text: string }) {
     const raw = marked.parse(text, { async: false, gfm: true, breaks: false }) as string;
     return DOMPurify.sanitize(raw);
   }, [text]);
+  useEffect(() => {
+    // Path-like code opens on a click (the panel listens), so it looks like a link.
+    for (const code of ref.current?.querySelectorAll<HTMLElement>(":not(pre) > code") ?? []) {
+      if (localPathOf(code.textContent ?? "", "code")) code.classList.add("path");
+    }
+  }, [html]);
   useEffect(() => {
     const blocks = ref.current?.querySelectorAll<HTMLElement>("pre > code.language-mermaid");
     if (!blocks?.length) return;

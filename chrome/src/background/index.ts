@@ -1,4 +1,5 @@
 import { explainCancelRpc, resetRpc } from "../../../shared/explain";
+import { findFoldersRpc, openInSystemRpc } from "../../../shared/links";
 import { type PermissionPrompt, permissionPromptsStream, permissionRespondRpc } from "../../../shared/permission";
 import { pageUrl, webWorkspaceRpc } from "../../../shared/web";
 import { AUTO, type ContentEvent, type ContentRequest, type PanelRequest, type PanelState, type Workspace } from "../messages";
@@ -245,6 +246,18 @@ async function handlePanel(request: PanelRequest): Promise<void> {
         if (!canceled) pages.notify("이미 끝난 질문입니다.");
       } catch (cause) {
         pages.notify(`질문을 취소하지 못했습니다: ${describe(cause)}`);
+      }
+      return;
+    case "path.open":
+      try {
+        // A folder named from the home folder (`~/a`) is resolved by the daemon first.
+        const [folder] = request.path.startsWith("~")
+          ? (await daemon.call<{ results: Array<string | null> }>(findFoldersRpc, { bases: [], root: "", paths: [request.path] })).results
+          : [null];
+        const { opened } = await daemon.call<{ opened: boolean }>(openInSystemRpc, { path: folder ?? request.path });
+        if (!opened) pages.notify(`존재하지 않거나 열 수 없는 경로입니다: ${request.path}`);
+      } catch (cause) {
+        pages.notify(`열지 못했습니다: ${describe(cause)}`);
       }
       return;
     case "permission":

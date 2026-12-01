@@ -5,6 +5,7 @@ import { type Footnote, splitFollowUps, splitTitle } from "../../../shared/markd
 import { AUTO, type AskMode, type Asking, type PanelRequest, type PanelState, type PastedImage, type UrlRule } from "../messages";
 import { type Attached, pastedFiles, readPasted } from "../pasted-images";
 import { attachTextareaKeys, textareaKeysRef } from "../textarea-keys";
+import { localPathOf } from "./local-path";
 import { Markdown } from "./markdown";
 import { listModels, loadLlmSettings, originPattern, saveLlmSettings } from "../translate/llm";
 import { DEFAULT_LLM, type LlmSettings } from "../translate/logic";
@@ -50,6 +51,22 @@ function App() {
   const notes = useMemo(() => chatNotes(state?.notesText ?? ""), [state?.notesText]);
   // Opens by itself while nothing is set up, until the reader closes it.
   const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
+  // Local paths in answers open on the daemon's machine, as in the plugin's notes panel.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (!target?.closest(".markdown")) return;
+      const link = target.closest("a[href]");
+      const code = link ? null : target.closest("code");
+      if (!link && (!code || code.closest("pre"))) return;
+      const path = link ? localPathOf(link.getAttribute("href") ?? "", "link") : localPathOf(code?.textContent ?? "", "code");
+      if (!path) return;
+      event.preventDefault();
+      send({ type: "path.open", path });
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [send]);
   if (!state) return <div className="empty">불러오는 중…</div>;
   const needsSettings = settingsOpen ?? state.connection.status === "unset";
   return (
