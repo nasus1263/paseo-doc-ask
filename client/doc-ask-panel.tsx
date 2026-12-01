@@ -18,6 +18,8 @@ import {
   commentsWriteRpc,
   commitRpc,
   explainRpc,
+  explainToEnd,
+  explainWaitRpc,
   promptSettings,
 } from "../shared/explain";
 import {
@@ -142,7 +144,8 @@ function DocAskViewer(props: PluginFilePanelProps) {
     openNotesPanel(workspaceId);
   }, [workspaceId]);
   const [questionAnchor, setQuestionAnchor] = useState<Anchor | null>(null);
-  const explain = useRpc(explainRpc);
+  const startExplain = useRpc(explainRpc);
+  const waitExplain = useRpc(explainWaitRpc);
   const readComments = useRpc(commentsReadRpc);
   const writeComments = useRpc(commentsWriteRpc);
   const toast = useToast();
@@ -295,7 +298,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
       }));
       let answer: string;
       try {
-        ({ answer } = await explain({
+        ({ answer } = await explainToEnd(startExplain, waitExplain, {
           workspaceId,
           path: file.path,
           document: latestText.current,
@@ -378,7 +381,7 @@ function DocAskViewer(props: PluginFilePanelProps) {
         report(failed(`저장 실패: ${messageOf(cause)}`));
       }
     },
-    [explain, file, hasCommentFile, loadComments, saveAnnotated, show, showSidePanel, toast, updateNotes, workspaceId, writeComments],
+    [startExplain, waitExplain, file, hasCommentFile, loadComments, saveAnnotated, show, showSidePanel, toast, updateNotes, workspaceId, writeComments],
   );
 
   /**

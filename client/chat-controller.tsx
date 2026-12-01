@@ -1,6 +1,6 @@
 import { useAgent, useRpc } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import {
   annotateChat,
   answerAges,
@@ -15,7 +15,7 @@ import {
   unsentComments,
   unsentDirectives,
 } from "../shared/chat";
-import { type AskMode, explainRpc } from "../shared/explain";
+import { type AskMode, explainRpc, explainToEnd, explainWaitRpc } from "../shared/explain";
 import {
   appendToFootnote,
   type Footnote,
@@ -39,7 +39,8 @@ import { type Message, type NotesActions, publishNotes, refreshNotes } from "./n
 
 type Read = (input: { agentId: string }) => Promise<{ text: string }>;
 type Write = (input: { agentId: string; text: string; base: string }) => Promise<{ status: "written" | "conflict" }>;
-type Explain = ReturnType<typeof useRpc<typeof explainRpc.input, typeof explainRpc.output>>;
+type ExplainInput = Parameters<ReturnType<typeof useRpc<typeof explainRpc.input, typeof explainRpc.output>>>[0];
+type Explain = (input: ExplainInput & { requestId: string }) => Promise<{ answer: string }>;
 
 interface Deps {
   read: Read;
@@ -592,7 +593,12 @@ export function useChatController(agentId: string): { controller: ChatController
   const controller = controllerFor(agentId);
   const read = useRpc(chatNotesReadRpc);
   const write = useRpc(chatNotesWriteRpc);
-  const explain = useRpc(explainRpc);
+  const startExplain = useRpc(explainRpc);
+  const waitExplain = useRpc(explainWaitRpc);
+  const explain = useCallback<Explain>(
+    (input) => explainToEnd(startExplain, waitExplain, input),
+    [startExplain, waitExplain],
+  );
   const toast = useToast();
   const agent = useAgent(agentId, (snapshot) => ({ workspaceId: snapshot.workspaceId, title: snapshot.title }));
   useEffect(() => {

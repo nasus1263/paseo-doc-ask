@@ -44,8 +44,30 @@ export const explainRpc = defineRpc({
     /** Images pasted with the question or request, by stored id (`imageSaveRpc`). */
     images: imageIdsSchema.optional(),
   }),
-  output: z.object({ answer: z.string() }),
+  /** `answer` is null while a request with `requestId` is still running: follow it with `explainWaitRpc`. */
+  output: z.object({ answer: z.string().nullable() }),
 });
+
+/**
+ * Waits a while longer for the `explainRpc` request `requestId`. The daemon ends a plugin call
+ * after 30 seconds, so each call returns within that, with `answer` null if still running.
+ */
+export const explainWaitRpc = defineRpc({
+  name: "doc-ask.explain.wait",
+  input: z.object({ requestId: z.string() }),
+  output: z.object({ answer: z.string().nullable() }),
+});
+
+/** Runs an `explainRpc` request to its answer however long it takes, one bounded call at a time. */
+export async function explainToEnd<I extends { requestId: string }>(
+  explain: (input: I) => Promise<{ answer: string | null }>,
+  wait: (input: { requestId: string }) => Promise<{ answer: string | null }>,
+  input: I,
+): Promise<{ answer: string }> {
+  let { answer } = await explain(input);
+  while (answer === null) ({ answer } = await wait({ requestId: input.requestId }));
+  return { answer };
+}
 
 /** The answer of an `explainRpc` request so far, sent again as it grows. */
 export const explainStream = defineSubscription({

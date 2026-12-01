@@ -1,5 +1,5 @@
 import { annotateChat, chatNotes, markSent } from "../../../shared/chat";
-import { type AskMode, explainRpc, explainStream } from "../../../shared/explain";
+import { type AskMode, explainRpc, explainStream, explainToEnd, explainWaitRpc } from "../../../shared/explain";
 import {
   appendToFootnote,
   type Footnote,
@@ -24,8 +24,8 @@ import { type Daemon, message as describe } from "./daemon";
 
 /** The anchor key of a page's text; each page has its own file, so one key serves all. */
 const PAGE_KEY = "page";
-/** Explanations can take minutes; the plugin's own run timeout is 5 minutes. */
-const EXPLAIN_TIMEOUT_MS = 6 * 60 * 1000;
+/** Above the plugin's 20-second wait per call, below the daemon's 30-second call limit. */
+const EXPLAIN_CALL_TIMEOUT_MS = 35_000;
 
 const MODE_LABEL: Record<AskMode, string> = { term: "설명", question: "질문", visual: "시각화" };
 
@@ -310,8 +310,13 @@ class PageNotes {
     else if (this.state.message?.note === label) this.set({ message: null });
   }
 
-  private explain(input: Record<string, unknown>): Promise<{ answer: string }> {
-    return this.host.daemon.call<{ answer: string }>(explainRpc, input, EXPLAIN_TIMEOUT_MS);
+  /** Asks the explainer, following the request over as many calls as the answer takes. */
+  private explain(input: Record<string, unknown> & { requestId: string }): Promise<{ answer: string }> {
+    const call =
+      (rpc: typeof explainRpc | typeof explainWaitRpc) =>
+      (body: unknown): Promise<{ answer: string | null }> =>
+        this.host.daemon.call(rpc, body, EXPLAIN_CALL_TIMEOUT_MS);
+    return explainToEnd(call(explainRpc), call(explainWaitRpc), input);
   }
 
   private async run(

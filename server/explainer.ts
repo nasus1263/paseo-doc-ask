@@ -11,7 +11,12 @@ type Paseo = PluginHandlerContext["paseo"];
 
 const PROVIDER = "claude/claude-sonnet-5-5";
 const THINKING = "low";
-const RUN_TIMEOUT_MS = 5 * 60 * 1000;
+/** 0: the explainer runs as long as it needs; the reader can cancel it. */
+const RUN_TIMEOUT_MS = 0;
+/** How long one explain call waits for its answer, inside the daemon's 30-second call limit. */
+const CALL_WAIT_MS = 20_000;
+/** How long a finished answer nobody has collected is kept. */
+const UNCLAIMED_TTL_MS = 10 * 60 * 1000;
 /** Documents above this size are not inlined; the agent reads them from disk instead. */
 const MAX_INLINE_CHARS = 120_000;
 /** Context size at which the resident agent is retired, well before the provider compacts it. */
@@ -65,12 +70,46 @@ export function createExplain(readExtraPrompt: () => Promise<string>) {
       return Promise.race([ask(paseo, agentId, input, await readExtraPrompt()), canceled]);
     });
     answer.catch(() => {});
-    try {
-      return await Promise.race([answer, canceled]);
-    } finally {
+    const result = Promise.race([answer, canceled]).finally(() => {
       if (input.requestId && inFlight.get(input.requestId) === entry) inFlight.delete(input.requestId);
-    }
+    });
+    if (!input.requestId) return result;
+    // Answered in later calls (`waitExplain`) if it takes longer than one call may.
+    results.set(input.requestId, result);
+    const requestId = input.requestId;
+    result
+      .catch(() => {})
+      .then(() => setTimeout(() => results.get(requestId) === result && results.delete(requestId), UNCLAIMED_TTL_MS));
+    return settleWithin(requestId, result);
   };
+}
+
+/** Answers of requests by request ID, until collected. */
+const results = new Map<string, Promise<{ answer: string }>>();
+
+/** The answer of `result` if it settles within one call, else null; a settled result is collected. */
+async function settleWithin(requestId: string, result: Promise<{ answer: string }>): Promise<{ answer: string | null }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pending = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), CALL_WAIT_MS);
+  });
+  try {
+    const value = await Promise.race([result, pending]);
+    if (value !== null && results.get(requestId) === result) results.delete(requestId);
+    return value ?? { answer: null };
+  } catch (cause) {
+    if (results.get(requestId) === result) results.delete(requestId);
+    throw cause;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Waits a while longer for request `requestId` (`explainWaitRpc`). */
+export function waitExplain({ requestId }: { requestId: string }): Promise<{ answer: string | null }> {
+  const result = results.get(requestId);
+  if (!result) throw new Error("이 질문의 답을 찾지 못했습니다.");
+  return settleWithin(requestId, result);
 }
 
 /** Cancels request `requestId` if it is still running. */
