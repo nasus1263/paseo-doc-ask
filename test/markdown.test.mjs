@@ -51,6 +51,17 @@ test("locateRendered prefers the occurrence nearest the rendered prefix", () => 
   assert.equal(found.from, source.lastIndexOf("큐"));
 });
 
+test("locateRendered matches a selection across list items whose numbers are not in the rendered text", () => {
+  const source = "단계:\n\n1. 첫째 **일**\n2. 둘째 일\n> 3. 인용\n- [x] 할 일\n";
+  // An <ol> draws its numbers as list markers and a task item a checkbox: neither is selected text.
+  const found = locateRendered(source, "첫째 일\n둘째 일\n인용\n할 일");
+  assert.equal(source.slice(found.from, found.to), "첫째 **일**\n2. 둘째 일\n> 3. 인용\n- [x] 할 일");
+  const second = locateRendered(source, "둘째", keptLength("단계:\n첫째 일\n"));
+  assert.equal(second.from, source.indexOf("둘째"));
+  // Text that does show a number still matches.
+  assert.equal(source.slice(...Object.values(locateRendered(source, "2. 둘째"))), "2. 둘째");
+});
+
 test("referenceOffset steps past emphasis, inline code and link targets", () => {
   assert.equal(referenceOffset("a **bold** b", 8), 10);
   assert.equal(referenceOffset("use `foo bar` now", 8), 13);

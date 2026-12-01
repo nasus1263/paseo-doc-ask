@@ -72,9 +72,24 @@ export function isKept(ch: string): boolean {
 export function locateRendered(source: string, selected: string, hint = 0): TextRange | null {
   const needle = [...selected].filter((ch) => !MARKUP.test(ch)).join("");
   if (needle === "") return null;
+  // Paseo draws list numbers and task checkboxes outside the text, so try without them first.
+  return locatePlain(source, needle, hint, true) ?? locatePlain(source, needle, hint, false);
+}
+
+/** List item markers the rendered text leaves out: `1.`/`1)` and a task's `[ ]`/`[x]`. */
+const LIST_MARKER = /^(?:[ \t]*>)*[ \t]*(?:\d{1,9}[.)](?=[ \t]|$)(?:[ \t]+\[[ xX]\](?=[ \t]|$))?|[-*+][ \t]+\[[ xX]\](?=[ \t]|$))/;
+
+function locatePlain(source: string, needle: string, hint: number, skipMarkers: boolean): TextRange | null {
   let plain = "";
   const map: number[] = [];
   for (let i = 0; i < source.length; i++) {
+    if (skipMarkers && (i === 0 || source[i - 1] === "\n")) {
+      const marker = LIST_MARKER.exec(source.slice(i, i + 80));
+      if (marker) {
+        i += marker[0].length - 1;
+        continue;
+      }
+    }
     if (source.startsWith("](", i)) {
       const close = source.indexOf(")", i + 2);
       if (close !== -1 && !source.slice(i, close).includes("\n")) {
