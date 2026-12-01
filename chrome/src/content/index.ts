@@ -53,7 +53,7 @@ function pageUrl(href: string): string {
 
 const overlay = new Overlay();
 let url = pageUrl(location.href);
-const translator = new Translator(overlay, () => url);
+const translator = new Translator(overlay, () => url, (x, y) => hitAt(x, y) !== null);
 let notes: Footnote[] = [];
 /** Passages of this page whose answers are being written. */
 let asking: Asking[] = [];

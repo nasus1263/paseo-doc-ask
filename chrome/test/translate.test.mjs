@@ -8,6 +8,7 @@ import {
   parseJson,
   rubySegments,
   snapToWords,
+  wordAt,
   systemPrompt,
   userPrompt,
   wordsLayout,
@@ -97,4 +98,21 @@ test("word lists: the passage itself inline, a few open, many folded", () => {
   assert.equal(wordsLayout("the fox", [w("fox")]), "open");
   assert.equal(wordsLayout("a b c d", [w("a"), w("b"), w("c"), w("d")]), "folded");
   assert.equal(wordsLayout("x", []), "none");
+});
+
+test("a click picks the word at the caret", () => {
+  const text = "The quick brown fox.";
+  const at = (offset) => {
+    const r = wordAt(text, offset);
+    return r && text.slice(r.from, r.to);
+  };
+  assert.equal(at(4), "quick");
+  assert.equal(at(6), "quick");
+  assert.equal(at(9), "quick");
+  assert.equal(at(19), "fox");
+  assert.equal(at(0), "The");
+  assert.equal(wordAt("a , b", 2), null);
+  const ja = "東京に行きたいです。";
+  assert.deepEqual(wordAt(ja, 1), { from: 0, to: 2 });
+  assert.deepEqual(wordAt(ja, 3), { from: 3, to: 5 });
 });

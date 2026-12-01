@@ -93,6 +93,24 @@ export function snapToWords(text: string, from: number, to: number): { from: num
   return { from, to };
 }
 
+/**
+ * The word at a caret `offset` of `text` (a click): the word holding the character after it,
+ * else the one ending there. Null on spaces and punctuation.
+ */
+export function wordAt(text: string, offset: number): { from: number; to: number } | null {
+  const start = Math.max(0, offset - 64);
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+  let before: { from: number; to: number } | null = null;
+  for (const { segment, index, isWordLike } of segmenter.segment(text.slice(start, Math.min(text.length, offset + 64)))) {
+    const from = start + index;
+    const to = from + segment.length;
+    if (!isWordLike) continue;
+    if (from <= offset && offset < to) return { from, to };
+    if (to === offset) before = { from, to };
+  }
+  return before;
+}
+
 /** At most `max` characters of `context`, centered on `selected` when it is too long. */
 export function clipContext(context: string, selected: string, max = CONTEXT_MAX): string {
   if (context.length <= max) return context;

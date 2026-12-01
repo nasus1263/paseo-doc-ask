@@ -9,6 +9,7 @@ import {
   snapToWords,
   type TranslationRecord,
   type Word,
+  wordAt,
   wordsLayout,
 } from "../translate/logic";
 import { iconButton, type Overlay } from "./overlay";
@@ -21,6 +22,8 @@ import { offsetAt, type PageText, rangeAt, readPageText } from "./page-text";
  */
 
 const TRANSLATED = "doc-ask-translated";
+/** Elements whose click does something; a click on them is not a word to explain. */
+const INTERACTIVE = "a[href], button, input, select, textarea, label, summary, details > summary, [role='button'], [role='link'], [role='tab'], [role='menuitem'], [onclick]";
 
 const sheet = new CSSStyleSheet();
 sheet.replaceSync(`::highlight(${TRANSLATED}) { background-color: rgba(84, 174, 255, 0.28); text-decoration: underline solid rgba(47, 111, 224, 0.8); text-decoration-thickness: 2px; text-underline-offset: 3px; }`);
@@ -93,12 +96,14 @@ export class Translator {
    * A 번역모드 drag, which the extension draws itself so the selection snaps to words while it
    * grows: the page text when it started, where it started, and the text around that point.
    */
-  private drag: { page: PageText; anchor: number; context: string } | null = null;
+  private drag: { page: PageText; anchor: number; context: string; x: number; y: number; target: Element; moved: boolean } | null = null;
   private dragFrame = 0;
 
   constructor(
     private readonly overlay: Overlay,
     private readonly pageUrl: () => string,
+    /** Whether a doc-ask footnote is at a point; a click there stays the footnote's. */
+    private readonly footnoteAt: (x: number, y: number) => boolean,
   ) {
     document.addEventListener("keydown", (event) => this.onKey(event), true);
     document.addEventListener("mousedown", (event) => {
@@ -199,16 +204,22 @@ export class Translator {
     event.preventDefault();
     getSelection()?.removeAllRanges();
     const block = blockOf(point.node);
-    this.drag = { page, anchor: point.offset, context: clipContext(block?.innerText ?? "", "") };
+    this.drag = {
+      page,
+      anchor: point.offset,
+      context: clipContext(block?.innerText ?? "", ""),
+      x: event.clientX,
+      y: event.clientY,
+      target,
+      moved: false,
+    };
   }
 
   /** Grows the drag's selection to the word under the pointer, or by character in Japanese. */
   private onDrag(event: MouseEvent): void {
     if (!this.drag) return;
-    if (!(event.buttons & 1)) {
-      this.drag = null;
-      return;
-    }
+    if (!(event.buttons & 1)) return;
+    if (Math.abs(event.clientX - this.drag.x) + Math.abs(event.clientY - this.drag.y) >= 5) this.drag.moved = true;
     if (this.dragFrame) return;
     const { clientX: x, clientY: y } = event;
     this.dragFrame = requestAnimationFrame(() => {
@@ -232,6 +243,7 @@ export class Translator {
 
   /** 번역모드: explains the selection just made, snapped to words unless it reads as Japanese. */
   fromSelection(): void {
+    const drag = this.drag;
     this.drag = null;
     const selection = getSelection();
     if (this.canceled) {
@@ -239,6 +251,7 @@ export class Translator {
       selection?.removeAllRanges();
       return;
     }
+    if (drag && !drag.moved) return this.clickWord(drag);
     if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
     const range = selection.getRangeAt(0);
     if (editable(range.startContainer) || this.overlay.host.contains(range.commonAncestorContainer)) return;
@@ -253,6 +266,26 @@ export class Translator {
     selection.removeAllRanges();
     selection.addRange(next);
     this.translate(next, "mode");
+  }
+
+  /**
+   * A click without a drag explains the word under it. Links, buttons and the like, and
+   * footnotes, keep their own click.
+   */
+  private clickWord(drag: NonNullable<Translator["drag"]>): void {
+    if (drag.target.closest(INTERACTIVE) || this.footnoteAt(drag.x, drag.y)) return;
+    // A past 풀이 under the click shows as it is, even when it spans several words.
+    const past = this.hitAt(drag.x, drag.y);
+    if (past) return this.showRecord(past.record, past.range, true);
+    const word = wordAt(drag.page.text, drag.anchor);
+    const range = word ? rangeAt(drag.page, word.from, word.to) : null;
+    const selection = getSelection();
+    // The caret is the nearest text even on blank space: only a click on the word itself counts.
+    const over = range && [...range.getClientRects()].some((r) => drag.x >= r.left && drag.x <= r.right && drag.y >= r.top && drag.y <= r.bottom);
+    if (!range || !selection || !over) return;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    this.translate(range, "mode");
   }
 
   /** Explains `range` of the page; a stored 풀이 of the same passage is shown as is. */
